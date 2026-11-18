@@ -132,10 +132,10 @@ button,input,textarea,select{font:inherit}button{cursor:pointer;border:0;border-
           <div class="panel-head"><div><h3>NonLinear / 备用服务商</h3><p>nonlinear.diy 的生成接口，按秒计费（credits），提交时冻结、成功才扣、失败退款。</p></div><span class="pill">NONLINEAR API</span></div>
           <div class="grid2">
             <div class="field full"><label>NonLinear API Key</label><input type="password" id="nlKey" autocomplete="off" placeholder="粘贴 NonLinear API Key（nl_live_...）" /><small>与 KOKO Key 互相独立，只保留在当前页面内存中。参考素材上传需要 Key 具备 library 权限。</small></div>
-            <div class="field"><label>API 地址</label><input value="https://nonlinear.diy/api" disabled /></div>
+            <div class="field"><label>团队积分池 ID（可选）</label><input id="nlOrg" autocomplete="off" placeholder="填写后报价与生成都从团队池扣 credits" /><small>在 nonlinear.diy/orgs/… 地址里取最后一段 UUID；必须是该团队的成员。</small></div>
             <div class="field"><label>账号余额</label><div class="row"><span class="muted" id="nlCreditText">尚未查询</span><button class="ghost small" onclick="loadNlCredits()">查询余额</button></div></div>
           </div>
-          <div class="notice" style="margin-top:14px">NonLinear 按秒计费：单价（credits/秒）× 时长 = 本次冻结额度，任务成功才扣款，失败自动退回。提交前请先用「报价」确认 credits 是否够用。</div>
+          <div class="notice" style="margin-top:14px">NonLinear 按秒计费：单价（credits/秒）× 时长 = 本次冻结额度，任务成功才扣款，失败自动退回。填写团队池 ID 后，报价余额、冻结与扣款都走团队积分池。</div>
           <div class="row" style="margin-top:13px"><a href="https://nonlinear.diy/developers" target="_blank" rel="noopener" class="muted">查看 NonLinear API 文档 ↗</a><a href="https://nonlinear.diy/developers#keys" target="_blank" rel="noopener" class="muted">管理 API Key ↗</a></div>
         </div>
         <div class="panel">
@@ -160,7 +160,7 @@ button,input,textarea,select{font:inherit}button{cursor:pointer;border:0;border-
 <script>
 const STORE='seedancePromptStudio_v1';
 let prompts=[]; let tasks=[]; let referenceImages=[]; let referenceVideos=[]; let selectedAngle='all';
-let memory={seedanceKey:'',llmKey:''};
+let memory={seedanceKey:'',llmKey:'',nlKey:'',nlOrg:''};
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function productData(){return {name:$('productName').value.trim(),category:$('category').value,prompt:$('productPrompt').value.trim()}}
@@ -391,7 +391,7 @@ async function submitNonLinear(btn){
  if(btn){btn.disabled=true;btn.textContent='正在上传参考素材…'}
  for(const m of assets){
   try{
-   const r=await api('/api/nl/upload',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({api_key:memory.nlKey,filename:m.name,data_url:m.data_url})});
+   const r=await api('/api/nl/upload',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({api_key:memory.nlKey,org_id:memory.nlOrg,filename:m.name,data_url:m.data_url})});
    const j=await r.json();
    if(!r.ok||!j.ok)throw new Error(j.error||'素材上传失败');
    assetIds.push(j.asset_id);
@@ -401,7 +401,7 @@ async function submitNonLinear(btn){
    return;
   }
  }
- if(!confirm(`即将通过 NonLinear 提交 ${chosen.length} 个视频任务（模型 ${model}，参考素材 ${assetIds.length} 个）。credits 会在提交时冻结、成功才扣款，是否继续？`)){
+ if(!confirm(`即将通过 NonLinear 提交 ${chosen.length} 个视频任务（模型 ${model}，参考素材 ${assetIds.length} 个，计费：${memory.nlOrg?'团队积分池':'个人余额'}）。credits 会在提交时冻结、成功才扣款，是否继续？`)){
   if(btn){btn.disabled=false;btn.textContent='▶ 批量提交选中提示词'}
   return;
  }
@@ -412,7 +412,7 @@ async function submitNonLinear(btn){
  for(let i=0;i<chosen.length;i++){
   const p=chosen[i];
   try{
-   const res=await api('/api/nl/submit',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({api_key:memory.nlKey,model_id:model,prompt:p.prompt,params})});
+   const res=await api('/api/nl/submit',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({api_key:memory.nlKey,org_id:memory.nlOrg,model_id:model,prompt:p.prompt,params})});
    const j=await res.json();
    if(!res.ok||!j.ok)throw new Error(j.error||'Submit failed');
    const id=j.response&&j.response.id;
@@ -431,7 +431,7 @@ async function submitNonLinear(btn){
 }
 function findField(obj,keys,depth=0){if(!obj||typeof obj!=='object'||depth>5)return '';for(const k of keys){if(typeof obj[k]==='string'&&obj[k].startsWith('http'))return obj[k]}for(const v of Object.values(obj)){const x=findField(v,keys,depth+1);if(x)return x}return ''}
 function renderTasks(){const root=$('taskList');if(!tasks.length){root.innerHTML='<div class="empty"><b>暂无生成任务</b>提交提示词后，任务会显示在这里。</div>';return}root.innerHTML=tasks.map(t=>{const state=t.status||'queued';const local=t.localUrl?`<a href="${esc(t.localUrl)}" target="_blank" class="muted">打开本地视频 ↗</a>`:'';const video=t.videoUrl?`<a href="${esc(absMediaUrl(t.videoUrl))}" target="_blank" class="muted">临时视频链接 ↗</a>`:'';const prov=t.provider==='nonlinear'?'NL':'KOKO';return `<div class="task-row"><div><b>${esc(t.title||'Video task')}</b><div class="muted" style="font-size:10px">${prov} · ID: ${esc(t.id)}</div></div><div><span class="state ${esc(state)}">${esc(state)}</span>${t.error?`<div style="color:#bb4545;font-size:10px;margin-top:3px">${esc(t.error).slice(0,150)}</div>`:''}</div><div class="muted">${new Date(t.createdAt).toLocaleString()}</div><div>${local} ${video}</div><div class="row">${!t.localUrl&&t.videoUrl?`<button class="secondary small" onclick="saveVideo('${t.id}')">下载</button>`:''}${!t.id.startsWith('local_failed_')?`<button class="ghost small" onclick="refreshTask('${t.id}')">查询</button>`:''}</div></div>`}).join('')}
-async function refreshTask(id){const t=tasks.find(x=>x.id===id);const nl=t&&t.provider==='nonlinear';const key=nl?memory.nlKey:memory.seedanceKey;if(!t||!key){alert(nl?'请先填写 NonLinear API Key 后再查询。':'请先填写 KOKO API Key 后再查询。');return}try{const r=nl?await api('/api/nl/query',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({api_key:key,task_id:id})}):await api('/api/koko/query',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({api_key:key,task_id:id})});const j=await r.json();if(!r.ok||!j.ok)throw new Error(j.error||'Query failed');const data=j.response||{};if(nl){t.status=data.status||t.status;const list=data.assets||[];const asset=list.find(a=>a.kind==='video')||list[0];if(asset&&asset.url)t.videoUrl=absMediaUrl(asset.url);t.error=data.error?String(data.error):''}else{t.status=data.status||data.data?.status||t.status;t.videoUrl=findField(data,['video_url'])||t.videoUrl;const err=data.failure_reason||data.error?.message||(typeof data.error==='string'?data.error:'');t.error=err?String(err):''}save();renderTasks();}catch(e){toast('查询失败：'+e.message)}}
+async function refreshTask(id){const t=tasks.find(x=>x.id===id);const nl=t&&t.provider==='nonlinear';const key=nl?memory.nlKey:memory.seedanceKey;if(!t||!key){alert(nl?'请先填写 NonLinear API Key 后再查询。':'请先填写 KOKO API Key 后再查询。');return}try{const r=nl?await api('/api/nl/query',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({api_key:key,org_id:memory.nlOrg,task_id:id})}):await api('/api/koko/query',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({api_key:key,task_id:id})});const j=await r.json();if(!r.ok||!j.ok)throw new Error(j.error||'Query failed');const data=j.response||{};if(nl){t.status=data.status||t.status;const list=data.assets||[];const asset=list.find(a=>a.kind==='video')||list[0];if(asset&&asset.url)t.videoUrl=absMediaUrl(asset.url);t.error=data.error?String(data.error):''}else{t.status=data.status||data.data?.status||t.status;t.videoUrl=findField(data,['video_url'])||t.videoUrl;const err=data.failure_reason||data.error?.message||(typeof data.error==='string'?data.error:'');t.error=err?String(err):''}save();renderTasks();}catch(e){toast('查询失败：'+e.message)}}
 async function refreshAllTasks(){const done=['succeeded','completed','failed','expired','canceled','cancelled','blocked'];const list=tasks.filter(t=>!t.id.startsWith('local_failed_')&&!done.includes(t.status));for(const t of list){await refreshTask(t.id)}}
 async function saveVideo(id){const t=tasks.find(x=>x.id===id);if(!t?.videoUrl)return;try{const r=await api('/api/download',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:absMediaUrl(t.videoUrl),filename:(t.title||'seedance_video').replace(/[^A-Za-z0-9._-]+/g,'_')+'.mp4'})});const j=await r.json();if(!r.ok||!j.ok)throw new Error(j.error||'Download failed');t.localUrl=j.url;save();renderTasks();toast('视频已保存到本地 downloads 文件夹')}catch(e){alert('下载失败：'+e.message)}}
 function clearFinishedTasks(){if(!confirm('清理已完成、失败或过期的任务记录？'))return;const done=['succeeded','completed','failed','expired','canceled','cancelled','blocked'];tasks=tasks.filter(t=>!done.includes(t.status));save();renderTasks()}
@@ -454,13 +454,14 @@ async function quoteNow(silent){
  const seq=++quoteSeq;
  if(!silent)out.textContent='正在报价…';
  try{
-  const r=await api('/api/nl/quote',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({api_key:memory.nlKey,model_id:model,params:nlParams()})});
+  const r=await api('/api/nl/quote',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({api_key:memory.nlKey,org_id:memory.nlOrg,model_id:model,params:nlParams()})});
   const j=await r.json();
   if(!r.ok||!j.ok)throw new Error(j.error||'报价失败');
   const q=j.response||{};
   if(seq!==quoteSeq||provider()!=='nonlinear'||$('seedanceModel').value!==model)return q;
   const n=Math.max(1,prompts.filter(p=>p.selected).length);
-  out.textContent=`单价 ${q.credits} credits · 余额 ${q.balance}（${q.affordable?'够支付一条':'不足以支付一条'}）· 预计 ${Math.round((q.eta_ms||0)/1000)} 秒；按 ${n} 条提交约 ${(q.credits||0)*n} credits`;
+  const pool=memory.nlOrg?'团队池余额':'余额';
+  out.textContent=`单价 ${q.credits} credits · ${pool} ${q.balance}（${q.affordable?'够支付一条':'不足以支付一条'}）· 预计 ${Math.round((q.eta_ms||0)/1000)} 秒；按 ${n} 条提交约 ${(q.credits||0)*n} credits`;
   return q;
  }catch(e){if(seq===quoteSeq)out.textContent='报价失败：'+e.message;return null}
 }
@@ -473,7 +474,17 @@ async function loadNlCredits(){
   const j=await r.json();
   if(!r.ok||!j.ok)throw new Error(j.error||'查询失败');
   const d=j.response||{};
-  out.textContent=`可用 ${d.balance} credits（冻结中 ${d.held||0}）`;
+  let text=`个人可用 ${d.balance} credits（冻结中 ${d.held||0}）`;
+  if(memory.nlOrg){
+   // 团队池余额只有报价接口会返回，用一个最便宜的视频模型探测
+   try{
+    const probe=(nlModels[0]&&nlModels[0].id)||'wan30-720p';
+    const qr=await api('/api/nl/quote',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({api_key:memory.nlKey,org_id:memory.nlOrg,model_id:probe,params:{duration_s:Math.min(5,30)}})});
+    const qj=await qr.json();
+    if(qr.ok&&qj.ok&&qj.response&&typeof qj.response.balance==='number')text+=` · 团队池 ${qj.response.balance} credits`;
+   }catch(err){text+=' · 团队池余额读取失败'}
+  }
+  out.textContent=text;
   out.style.color='#16845d';
   await loadNlModels(true);
  }catch(e){out.textContent='查询失败：'+e.message;out.style.color='#b42318'}
@@ -483,6 +494,7 @@ function exportProject(){const saved=JSON.parse(localStorage.getItem(STORE)||'{}
 $('importProjectFile').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;try{const d=JSON.parse(await f.text());if(d.product)applyProduct(d.product);if(d.settings)for(const [k,v] of Object.entries(d.settings))if($(k))$(k).value=v;prompts=d.prompts||[];tasks=d.tasks||[];save();renderPrompts();renderTasks();toast('项目导入成功')}catch(err){alert('项目文件无法读取：'+err.message)}e.target.value=''})
 function resetProject(){if(!confirm('确定清空当前浏览器中的商品资料、提示词和任务记录？此操作不可撤销，请先导出备份。'))return;localStorage.removeItem(STORE);prompts=[];tasks=[];referenceImages=[];referenceVideos=[];renderMediaThumbs();document.querySelectorAll('#view-product input,#view-product textarea,#view-product select').forEach(x=>{if(x.tagName==='SELECT')x.selectedIndex=0;else x.value=''});renderPrompts();renderTasks();save()}
 $('seedanceKey').addEventListener('input',e=>memory.seedanceKey=e.target.value.trim());$('llmKey').addEventListener('input',e=>memory.llmKey=e.target.value.trim());$('nlKey').addEventListener('input',e=>{memory.nlKey=e.target.value.trim();nlModels=[];nlLoadedWith=''});
+$('nlOrg').addEventListener('input',e=>{memory.nlOrg=e.target.value.trim();quoteSeq++;scheduleQuote();});
 testServer();restore();rebuildModelSelect();syncModelOptions();updateProviderUi();
 if(provider()==='nonlinear'&&memory.nlKey)loadNlModels(true);
 </script>

@@ -19,6 +19,8 @@ NonLinear 接入说明
 - 模型列表来自 GET /models（只显示 kind=video 且 available 的模型），单价是 credits/秒，时长为该模型允许的秒数区间。
 - 「报价（先看花费）」调用 POST /quote，返回本次冻结 credits、账户余额、是否够付、预计耗时；切换时长/比例/分辨率会自动重新报价。
 - 提交走 POST /generations，查询走 GET /generations/{id}，成片地址在返回的 assets[].url，下载时会自动拼成完整 https 地址。
+- 团队积分池：在「接口设置 → 团队积分池 ID」填入 `https://nonlinear.diy/orgs/<UUID>` 里的 UUID，之后报价余额、冻结与扣款都走团队池（接口会以 `X-Nonlinear-Org` 头和 `org_id` 字段传递）。必须是该团队成员，Key 也需属于该团队成员。
+- 「查询余额」在设置团队池时会同时显示个人余额与团队池余额（团队池余额取自报价接口，个人余额取自 GET /credits）。
 - 参考素材：NonLinear 需要先上传（POST /uploads）拿到 asset id 再随参数提交，因此 API Key 必须带 library 权限；没有该权限时工具会明确提示，不会扣费（可移除参考素材改用纯文字生成）。
 - 中文提示词可直接使用；Seedance 系列上限见各模型说明，超出会由接口返回错误。
 - 密钥只存在页面内存，不写入项目文件；两个服务商的 Key 互不影响。
@@ -124,6 +126,7 @@ DeepSeek 母提示词裂变
 - 402 INSUFFICIENT_POINTS / NonLinear 余额不足：先充值或在「报价」里换成更便宜的模型/更短时长。
 - NonLinear 403 `API key lacks the library scope`：该 Key 没有上传权限，生成参考素材需要到控制台重新创建带 library 权限的 Key，或先移除参考素材。
 - NonLinear 400 `unknown model`：模型 ID 失效或未开放，点「查询余额」重新加载模型列表。
+- NonLinear 团队池相关报错（`forbidden` / `not a member`）：确认团队 ID 正确且当前 Key 属于该团队成员；也可清空团队 ID 改回个人余额计费。
 - 429 RATE_LIMITED：单个 Key 超过每分钟 120 次请求，稍后重试。
 - 任务失败：查看任务卡片中的 failure_reason；失败任务 KOKO 会自动退款。
 - 403 Cross-origin：请通过 http://127.0.0.1:8765 打开页面，不要用其他站点跨来源调用本地接口。
