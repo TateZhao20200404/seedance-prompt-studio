@@ -5,7 +5,7 @@ from urllib.request import Request, urlopen
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse, unquote
 from pathlib import Path
-import json, os, re, subprocess, mimetypes, socket, ipaddress, threading, time, secrets, webbrowser
+import json, os, re, base64, subprocess, mimetypes, socket, ipaddress, threading, time, secrets, webbrowser
 
 ROOT = Path(__file__).resolve().parent
 WEB = ROOT / "web"
@@ -14,6 +14,8 @@ DOWNLOADS.mkdir(exist_ok=True)
 HOST = os.environ.get("SPS_HOST", "0.0.0.0").strip() or "0.0.0.0"
 PORT = int(os.environ.get("SPS_PORT", "8765"))
 KOKO_API = "https://pay.kokoai.online/openapi/v1"
+NL_API = "https://nonlinear.diy/api"
+NL_MEDIA_BASE = "https://nonlinear.diy"
 SESSION_COOKIE = "sps_session"
 SESSION_TTL = 12 * 3600
 LOGIN_WINDOW = 60
@@ -109,13 +111,17 @@ MODEL_SPECS = {
 }
 IMAGE_PREFIXES = ("data:image/jpeg", "data:image/png", "data:image/webp")
 VIDEO_PREFIXES = ("data:video/mp4", "data:video/webm", "data:video/quicktime")
+MEDIA_DATA_PREFIXES = IMAGE_PREFIXES + VIDEO_PREFIXES
 
 
-class KokoError(RuntimeError):
+class UpstreamError(RuntimeError):
     def __init__(self, status, code, message):
         super().__init__(message)
         self.status = status
         self.code = code
+
+
+KokoError = UpstreamError
 
 
 def validate_video_request(model, prompt, duration, ratio, resolution):
@@ -253,7 +259,9 @@ class Handler(SimpleHTTPRequestHandler):
             except ValueError as e:
                 return send_json(self, {"error": str(e)}, 400)
         if self.path in ("/api/logout", "/api/koko/submit", "/api/koko/query", "/api/koko/models",
-                         "/api/koko/balance", "/api/download", "/api/llm/generate"):
+                         "/api/koko/balance", "/api/nl/models", "/api/nl/credits", "/api/nl/quote",
+                         "/api/nl/quote/batch", "/api/nl/upload", "/api/nl/submit", "/api/nl/query",
+                         "/api/download", "/api/llm/generate"):
             if not self.require_auth():
                 return
         try:
@@ -269,6 +277,20 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.koko_info(data, "/models")
             if self.path == "/api/koko/balance":
                 return self.koko_info(data, "/balance")
+            if self.path == "/api/nl/models":
+                return self.nl_get(data, "/models")
+            if self.path == "/api/nl/credits":
+                return self.nl_get(data, "/credits")
+            if self.path == "/api/nl/quote":
+                return self.nl_quote(data, "/quote")
+            if self.path == "/api/nl/quote/batch":
+                return self.nl_quote(data, "/quote/batch")
+            if self.path == "/api/nl/upload":
+                return self.nl_upload(data)
+            if self.path == "/api/nl/submit":
+                return self.nl_submit(data)
+            if self.path == "/api/nl/query":
+                return self.nl_query(data)
             if self.path == "/api/download":
                 return self.download_video(data)
             if self.path == "/api/llm/generate":
@@ -296,17 +318,20 @@ class Handler(SimpleHTTPRequestHandler):
         return send_json(self, {"ok": True, "expires_in": SESSION_TTL},
                          cookie=f"{SESSION_COOKIE}={token}; Path=/; Max-Age={SESSION_TTL}; HttpOnly; SameSite=Lax")
 
-    def koko_request(self, method, path, api_key, payload=None, idempotency_key=None):
+    def api_request(self, base, label, method, path, api_key, payload=None,
+                    idempotency_key=None, raw_body=None, content_type=None):
         if not api_key or len(api_key.strip()) < 12:
-            raise ValueError("请填写有效的 KOKO API Key。")
-        url = KOKO_API + path
-        body = json.dumps(payload, ensure_ascii=False).encode("utf-8") if payload is not None else None
+            raise ValueError("请填写有效的 API Key。")
+        url = base + path
+        body = raw_body
+        if body is None and payload is not None:
+            body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+            content_type = "application/json"
         headers = {"Authorization": "Bearer " + api_key.strip(), "Accept": "application/json"}
         if body is not None:
-            headers["Content-Type"] = "application/json"
-        if method == "POST" and path == "/videos":
-            import uuid
-            headers["Idempotency-Key"] = idempotency_key or ("sps_" + uuid.uuid4().hex[:24])
+            headers["Content-Type"] = content_type or "application/json"
+        if idempotency_key:
+            headers["Idempotency-Key"] = idempotency_key
         req = Request(url, data=body, method=method, headers=headers)
         try:
             with urlopen(req, timeout=180) as resp:
@@ -316,12 +341,29 @@ class Handler(SimpleHTTPRequestHandler):
             raw = e.read().decode("utf-8", errors="replace")
             try: detail = json.loads(raw)
             except Exception: detail = {"message": raw[:3000]}
-            code = ""
+            code, message = "", ""
             if isinstance(detail, dict):
-                code = (detail.get("error") or {}).get("code", "") if isinstance(detail.get("error"), dict) else ""
-            raise KokoError(e.code, code, "KOKO API 错误 (HTTP %s): %s" % (e.code, json.dumps(detail, ensure_ascii=False)))
+                inner = detail.get("error") if isinstance(detail.get("error"), dict) else {}
+                code = inner.get("code") or detail.get("code") or ""
+                message = detail.get("message") if isinstance(detail.get("message"), str) else inner.get("message", "")
+            text = "%s 错误 (HTTP %s): %s" % (label, e.code, message or json.dumps(detail, ensure_ascii=False))
+            raise UpstreamError(e.code, code, text)
         except URLError as e:
-            raise RuntimeError("无法连接 KOKO API：%s" % e.reason)
+            raise RuntimeError("无法连接 %s：%s" % (label, e.reason))
+
+    def koko_request(self, method, path, api_key, payload=None, idempotency_key=None):
+        if method == "POST" and path == "/videos" and not idempotency_key:
+            idempotency_key = "sps_" + secrets.token_hex(12)
+        return self.api_request(KOKO_API, "KOKO API", method, path, api_key, payload, idempotency_key)
+
+    def nl_request(self, method, path, api_key, payload=None, idempotency_key=None,
+                   raw_body=None, content_type=None):
+        return self.api_request(NL_API, "NonLinear API", method, path, api_key, payload,
+                                idempotency_key, raw_body, content_type)
+
+    def nl_get(self, data, path):
+        result = self.nl_request("GET", path, data.get("api_key", ""))
+        return send_json(self, {"ok": True, "response": result})
 
     def koko_info(self, data, path):
         result = self.koko_request("GET", path, data.get("api_key", ""))
@@ -386,7 +428,7 @@ class Handler(SimpleHTTPRequestHandler):
         idem = "sps_" + uuid.uuid4().hex[:24]
         try:
             return self.koko_request("POST", "/videos", api_key, body, idempotency_key=idem)
-        except KokoError as e:
+        except UpstreamError as e:
             if not video_urls or e.status != 400:
                 raise
             if e.code != "INVALID_REFERENCE_MEDIA" and "video" not in str(e).lower():
@@ -396,8 +438,92 @@ class Handler(SimpleHTTPRequestHandler):
             alt["reference_videos"] = video_urls
             try:
                 return self.koko_request("POST", "/videos", api_key, alt, idempotency_key=idem)
-            except KokoError:
+            except UpstreamError:
                 raise e
+
+    def nl_quote(self, data, path):
+        model_id = str(data.get("model_id") or "").strip()
+        if path == "/quote/batch":
+            items = data.get("items") or []
+            if not isinstance(items, list) or not items:
+                raise ValueError("批量报价至少需要一条模型参数。")
+            if len(items) > 100:
+                raise ValueError("批量报价最多 100 条。")
+            result = self.nl_request("POST", path, data.get("api_key", ""), {"items": items})
+        else:
+            if not model_id:
+                raise ValueError("请先选择模型。")
+            body = {"model_id": model_id}
+            if isinstance(data.get("params"), dict):
+                body["params"] = data["params"]
+            result = self.nl_request("POST", path, data.get("api_key", ""), body)
+        return send_json(self, {"ok": True, "response": result})
+
+    def nl_upload(self, data):
+        data_url = data.get("data_url", "")
+        if not data_url.startswith(MEDIA_DATA_PREFIXES):
+            raise ValueError("参考素材仅支持图片（JPEG/PNG/WebP）或视频（MP4/MOV/WebM）。")
+        mime, _, payload = data_url.partition(",")
+        mime = mime[5:].split(";", 1)[0]
+        try:
+            raw = base64.b64decode(payload, validate=True)
+        except Exception:
+            raise ValueError("参考素材内容不是有效的 Base64。")
+        if not raw:
+            raise ValueError("参考素材内容为空。")
+        if len(raw) > 15 * 1024 * 1024:
+            raise ValueError("NonLinear 单个参考素材上限 15 MB，请压缩后再上传。")
+        filename = re.sub(r"[^A-Za-z0-9._-]+", "_", str(data.get("filename") or "reference")) or "reference"
+        boundary = "----sps" + secrets.token_hex(12)
+        head = ("--%s\r\nContent-Disposition: form-data; name=\"file\"; filename=\"%s\"\r\n"
+                "Content-Type: %s\r\n\r\n" % (boundary, filename, mime)).encode("utf-8")
+        tail = ("\r\n--%s--\r\n" % boundary).encode("utf-8")
+        result = self.nl_request(
+            "POST", "/uploads", data.get("api_key", ""),
+            raw_body=head + raw + tail,
+            content_type="multipart/form-data; boundary=" + boundary,
+            idempotency_key=None)
+        asset_id = result.get("id") if isinstance(result, dict) else ""
+        if not asset_id:
+            raise RuntimeError("NonLinear 上传没有返回素材 ID。")
+        return send_json(self, {"ok": True, "response": result, "asset_id": asset_id})
+
+    def nl_submit(self, data):
+        prompt = str(data.get("prompt") or "").strip()
+        if not prompt:
+            raise ValueError("提示词不能为空。")
+        model_id = str(data.get("model_id") or "").strip()
+        if not model_id:
+            raise ValueError("请先选择模型。")
+        params = {}
+        if isinstance(data.get("params"), dict):
+            params = dict(data["params"])
+        if "duration_s" in params:
+            try:
+                params["duration_s"] = int(params["duration_s"])
+            except (TypeError, ValueError):
+                raise ValueError("时长必须是整数秒。")
+        assets = [a for a in (data.get("reference_asset_ids") or []) if isinstance(a, str) and a]
+        if assets:
+            params["reference_asset_ids"] = assets[:9]
+        body = {"model_id": model_id, "prompt": prompt}
+        negative = str(data.get("negative_prompt") or "").strip()
+        if negative:
+            body["negative_prompt"] = negative
+        if params:
+            body["params"] = params
+        idem = "sps" + secrets.token_hex(14)
+        result = self.nl_request("POST", "/generations", data.get("api_key", ""), body,
+                                 idempotency_key=idem)
+        return send_json(self, {"ok": True, "response": result,
+                                "request": {"model_id": model_id, "params": params}})
+
+    def nl_query(self, data):
+        task_id = str(data.get("task_id") or "").strip()
+        if not task_id or not re.fullmatch(r"[A-Za-z0-9._:-]{3,200}", task_id):
+            raise ValueError("任务 ID 无效。")
+        result = self.nl_request("GET", "/generations/" + task_id, data.get("api_key", ""))
+        return send_json(self, {"ok": True, "response": result})
 
     def koko_query(self, data):
         task_id = (data.get("task_id") or "").strip()
