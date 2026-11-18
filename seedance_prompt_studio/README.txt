@@ -22,9 +22,19 @@ NonLinear 接入说明
 - 分辨率会直接影响花费（例：wan30-720p 5 秒 480p=25、720p=40、1080p=89 credits），切换后会自动重新报价。
 - 「报价（先看花费）」调用 POST /quote，返回本次冻结 credits、账户余额、是否够付、预计耗时；切换时长/比例/分辨率会自动重新报价。
 - 提交走 POST /generations，查询走 GET /generations/{id}，成片地址在返回的 assets[].url，下载时会自动拼成完整 https 地址。
-- 团队积分池：在「接口设置 → 团队积分池 ID」填入 `https://nonlinear.diy/orgs/<UUID>` 里的 UUID，之后报价余额、冻结与扣款都走团队池（接口会以 `X-Nonlinear-Org` 头和 `org_id` 字段传递）。必须是该团队成员，Key 也需属于该团队成员。
-- 「查询余额」在设置团队池时会同时显示个人余额与团队池余额（团队池余额取自报价接口，个人余额取自 GET /credits）。
-- 参考素材：NonLinear 需要先上传（POST /uploads）拿到 asset id 再随参数提交，因此 API Key 必须带 library 权限；没有该权限时工具会明确提示，不会扣费（可移除参考素材改用纯文字生成）。
+统一 NonLinear Key 与团队积分池（推荐，多人共用一把）
+-------------------------------------------------
+1. 在 server_config.json 中填写：
+     "nonlinear_api_key": "nl_live_...",
+     "nonlinear_org_id": "<团队 UUID，可留空>"
+   然后重启服务；启动窗口会显示 "Unified NonLinear key: configured (org pool …)"。
+2. 之后所有使用者打开页面即可直接选模型、报价、提交，浏览器里不需要填 Key 和团队 ID。
+3. 也可用环境变量覆盖（优先级更高）：SPS_NL_KEY / SPS_NL_ORG。
+4. 统一 Key 只存在服务端，不会下发到浏览器；/api/nl/config 只返回「是否已配置」和团队 ID。
+5. 个人若填写自己的 Key / 团队 ID，会覆盖服务端配置（仅存在页面内存）。
+6. 用 /api/nl/credits 查到的永远是「个人余额」，团队池余额通过报价接口返回，界面会同时显示两者。
+
+参考素材：NonLinear 需要先上传（POST /uploads）拿到 asset id 再随参数提交，因此 API Key 必须带 library 权限；没有该权限时工具会明确提示，不会扣费（可移除参考素材改用纯文字生成）。
 - 中文提示词可直接使用；Seedance 系列上限见各模型说明，超出会由接口返回错误。
 - 密钥只存在页面内存，不写入项目文件；两个服务商的 Key 互不影响。
 
