@@ -7,8 +7,21 @@ Seedance Prompt Studio（本地版）
 2. 参考素材：最多 9 张图片（JPEG / PNG / WebP，单张建议不超过 6 MB）和最多 3 段视频（MP4 / WebM / MOV，单段建议不超过 20 MB），提交 KOKO 任务时作为参考图 / 参考视频。
 3. DeepSeek 母提示词裂变：支持 10 / 20 / 30 / 50 / 100 条；先粘贴一条母提示词，每条结果都会单独调用一次 DeepSeek API，以母提示词为首要依据进行创意裂变，保留核心主题、商品事实和硬性限制，变化钩子、场景、动作、镜头顺序、运镜和表达方式，并参考已有结果避免重复。
 4. 提示词编辑、复制、多选、删除、TXT / CSV 导出。
-5. KOKO Seedance 2.0 批量提交、查询任务状态、把成片下载到本地 downloads 文件夹。
-6. 提示词 AI 接口与 KOKO 视频接口相互独立：提示词生成使用 DeepSeek，视频生成使用 KOKO。
+5. 视频生成支持两个服务商，可在「视频生成中心 → 服务商」切换：
+   - KOKO OpenAPI：按条扣积分，批量提交、查询、下载成片。
+   - NonLinear（nonlinear.diy）：按秒扣 credits，支持先「报价」确认花费，提交时冻结、成功才扣、失败退款。
+6. 提示词 AI 接口与视频接口相互独立：提示词生成使用 DeepSeek，视频生成使用 KOKO 或 NonLinear。
+
+NonLinear 接入说明
+------------------
+- API Base：https://nonlinear.diy/api，文档：https://nonlinear.diy/developers
+- 在「接口设置 → NonLinear」粘贴 nl_live_... 密钥，点「查询余额」可读取可用 credits 并加载可用模型。
+- 模型列表来自 GET /models（只显示 kind=video 且 available 的模型），单价是 credits/秒，时长为该模型允许的秒数区间。
+- 「报价（先看花费）」调用 POST /quote，返回本次冻结 credits、账户余额、是否够付、预计耗时；切换时长/比例/分辨率会自动重新报价。
+- 提交走 POST /generations，查询走 GET /generations/{id}，成片地址在返回的 assets[].url，下载时会自动拼成完整 https 地址。
+- 参考素材：NonLinear 需要先上传（POST /uploads）拿到 asset id 再随参数提交，因此 API Key 必须带 library 权限；没有该权限时工具会明确提示，不会扣费（可移除参考素材改用纯文字生成）。
+- 中文提示词可直接使用；Seedance 系列上限见各模型说明，超出会由接口返回错误。
+- 密钥只存在页面内存，不写入项目文件；两个服务商的 Key 互不影响。
 
 启动（macOS）
 -------------
@@ -108,6 +121,9 @@ DeepSeek 母提示词裂变
 - 400 INVALID_DURATION / INVALID_RATIO / INVALID_RESOLUTION：所选参数与模型不匹配，按页面选项重新选择。
 - 400 INVALID_PROMPT：提示词为空或超过该模型上限，精简后重试。
 - 400 INVALID_REFERENCE_MEDIA：参考图数量、格式或体积不符合要求。
+- 402 INSUFFICIENT_POINTS / NonLinear 余额不足：先充值或在「报价」里换成更便宜的模型/更短时长。
+- NonLinear 403 `API key lacks the library scope`：该 Key 没有上传权限，生成参考素材需要到控制台重新创建带 library 权限的 Key，或先移除参考素材。
+- NonLinear 400 `unknown model`：模型 ID 失效或未开放，点「查询余额」重新加载模型列表。
 - 429 RATE_LIMITED：单个 Key 超过每分钟 120 次请求，稍后重试。
 - 任务失败：查看任务卡片中的 failure_reason；失败任务 KOKO 会自动退款。
 - 403 Cross-origin：请通过 http://127.0.0.1:8765 打开页面，不要用其他站点跨来源调用本地接口。
