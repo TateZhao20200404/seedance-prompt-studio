@@ -103,7 +103,7 @@ button,input,textarea,select{font:inherit}button{cursor:pointer;border:0;border-
             <button class="secondary small" id="quoteBtn" onclick="quoteNow()">报价（先看花费）</button>
             <span class="muted" id="quoteText">选择参数后可先报价，NonLinear 会返回本次要冻结的 credits。</span>
           </div>
-          <div class="hint" id="providerHint">可选时长、比例和分辨率会跟随所选模型调整；KOKO 按条计费，价格以「测试 KOKO API」返回为准。</div>
+          <div class="hint" id="capabilityHint"></div>
           <div class="bar"></div>
           <div class="row" style="justify-content:space-between"><div class="muted" id="submitHint">待提交 0 条。视频生成会产生模型调用费用。</div><div class="row"><button class="ghost" onclick="goView('settings')">配置 API 密钥</button><button class="primary" onclick="submitSelected(this)">▶ 批量提交选中提示词</button></div></div>
           <div class="hint">系统按顺序逐条提交，降低突发请求风险。提交前请核对模型、时长、分辨率和费用。</div>
@@ -184,14 +184,42 @@ const MODEL_SPECS={
 };
 const NL_RATIOS=['9:16','16:9','1:1','4:3','3:4'];
 const NL_MEDIA_BASE='https://nonlinear.diy';
+const RATIO_ORDER=['9:16','16:9','1:1','4:3','3:4','21:9','2:3','3:2','5:4','4:5'];
 let nlModels=[]; let nlLoadedWith='';
 function fillSelect(el,values,preferred){const prev=el.value;el.innerHTML=values.map(v=>`<option value="${esc(v)}">${esc(v)}</option>`).join('');el.value=values.includes(prev)?prev:(values.includes(preferred)?preferred:values[0])}
 function provider(){return $('videoProvider').value}
 function intRange(a,b,cap=60){const out=[];for(let i=a;i<=b&&out.length<cap;i++)out.push(i);return out.length?out:[b]}
-function nlResolutions(m){for(const r of ['480p','720p','1080p','4k'])if(String(m.id).includes(r))return [r];return ['720p']}
-function nlSpec(m){return {durations:intRange(m.min_duration_s||1,m.max_duration_s||10),ratios:NL_RATIOS,resolutions:nlResolutions(m),preferredDuration:Math.min(5,m.max_duration_s||5),maxVideos:9,creditsPerUnit:m.credits_per_unit,unit:m.unit}}
+function nlModel(){return nlModels.find(x=>x.id===$('seedanceModel').value)||null}
+function nlPricing(m){const p=m&&m.pricing;return p&&Array.isArray(p.resolutions)&&p.resolutions.length?p:null}
+function nlResOptions(m){const p=nlPricing(m);return p?p.resolutions.map(r=>r.name):[]}
+function nlRatioOptions(m,res){
+ const p=nlPricing(m);
+ if(!p)return NL_RATIOS.slice();
+ const found=p.resolutions.find(r=>r.name===res)||p.resolutions[0];
+ const keys=Object.keys((found&&found.sizes)||{});
+ if(!keys.length)return NL_RATIOS.slice();
+ const ordered=RATIO_ORDER.filter(r=>keys.includes(r));
+ return ordered.concat(keys.filter(r=>!ordered.includes(r)));
+}
+function nlSpec(m){
+ const p=nlPricing(m);
+ const resolutions=nlResOptions(m);
+ const defRes=(p&&p.default_resolution)||resolutions[resolutions.length-1]||'';
+ return {
+  durations:intRange(m.min_duration_s||1,m.max_duration_s||10),
+  ratios:nlRatioOptions(m,defRes),
+  resolutions,
+  defaultResolution:defRes,
+  preferredDuration:Math.min(5,m.max_duration_s||5),
+  maxImages:(p&&p.max_images)||9,
+  maxVideos:(p&&p.max_videos)||3,
+  creditsPerUnit:m.credits_per_unit,
+  unit:m.unit,
+  fixedResolution:!resolutions.length
+ };
+}
 function currentSpec(){
- if(provider()==='nonlinear'){const m=nlModels.find(x=>x.id===$('seedanceModel').value);return m?nlSpec(m):null}
+ if(provider()==='nonlinear'){const m=nlModel();return m?nlSpec(m):null}
  return MODEL_SPECS[$('seedanceModel').value]||MODEL_SPECS['koko-sd20'];
 }
 function rebuildModelSelect(){
@@ -205,20 +233,42 @@ function rebuildModelSelect(){
   $('seedanceModel').value=MODEL_SPECS[prev]?prev:'koko-sd20';
  }
 }
+function syncRatioOptions(){
+ const spec=currentSpec();
+ if(!spec)return;
+ const ratios=provider()==='nonlinear'?nlRatioOptions(nlModel(),$('resolution').value):spec.ratios;
+ fillSelect($('submitRatio'),ratios,ratios.includes('9:16')?'9:16':ratios[0]);
+}
 function syncModelOptions(){
  const spec=currentSpec();
- if(!spec){[$('submitDuration'),$('submitRatio'),$('resolution')].forEach(el=>el.innerHTML='');return}
+ const res=$('resolution');
+ if(!spec){[$('submitDuration'),$('submitRatio'),res].forEach(el=>{el.innerHTML=''});$('capabilityHint').textContent='';return}
  fillSelect($('submitDuration'),spec.durations.map(String),String(spec.preferredDuration));
- fillSelect($('submitRatio'),spec.ratios,'9:16');
- fillSelect($('resolution'),spec.resolutions,spec.resolutions[spec.resolutions.length-1]);
+ if(spec.fixedResolution){
+  res.innerHTML='<option value="">模型默认分辨率</option>';
+  res.disabled=true;
+ }else{
+  res.disabled=false;
+  fillSelect(res,spec.resolutions,spec.defaultResolution||spec.resolutions[0]);
+ }
+ syncRatioOptions();
+ updateCapabilityHint();
+}
+function updateCapabilityHint(){
+ const spec=currentSpec();
+ const out=$('capabilityHint');
+ if(!spec){out.textContent='';return}
+ if(provider()!=='nonlinear'){out.textContent=`KOKO ${$('seedanceModel').value}：时长 ${spec.durations[0]}–${spec.durations[spec.durations.length-1]} 秒 · 分辨率 ${spec.resolutions.join(' / ')} · 比例 ${spec.ratios.join(' / ')}`;return}
+ const m=nlModel();
+ const res=spec.fixedResolution?'模型固定（不传 resolution）':$('resolution').value;
+ const nRes=spec.fixedResolution?'不可调':spec.resolutions.length+' 档';
+ out.textContent=`${m&&m.name?m.name+'：':''}时长 ${spec.durations[0]}–${spec.durations[spec.durations.length-1]} 秒 · 分辨率 ${res}${spec.fixedResolution?'':'（'+nRes+'）'} · 比例 ${[...document.querySelectorAll('#submitRatio option')].map(o=>o.value).join(' / ')} · 参考图 ≤ ${spec.maxImages}、参考视频 ≤ ${spec.maxVideos} · ${spec.creditsPerUnit} credits/${spec.unit==='second'?'秒':spec.unit}`;
 }
 function updateProviderUi(){
  const nl=provider()==='nonlinear';
  $('providerPill').textContent=nl?'NONLINEAR API':'KOKO OPENAPI';
- $('providerHint').textContent=nl
-  ?'NonLinear 按秒计费，时长/比例/分辨率随所选模型调整；提交前请先报价确认 credits 够用。'
-  :'可选时长、比例和分辨率会跟随所选模型调整；KOKO 按条计费，价格以「测试 KOKO API」返回为准。';
  $('quoteText').textContent=nl?'点击「报价」查看本次要冻结的 credits。':'KOKO 按条扣积分，没有报价接口；价格见「接口设置 → 刷新模型价格」。';
+ updateCapabilityHint();
 }
 async function loadNlModels(force){
  if(provider()!=='nonlinear'&&!force)return;
@@ -244,7 +294,8 @@ $('videoProvider').addEventListener('change',async()=>{
  syncModelOptions();updateProviderUi();save();
 });
 $('seedanceModel').addEventListener('change',()=>{syncModelOptions();updateProviderUi();scheduleQuote();save()});
-['submitDuration','submitRatio','resolution'].forEach(id=>$(id).addEventListener('change',()=>scheduleQuote()));
+$('resolution').addEventListener('change',()=>{syncRatioOptions();updateCapabilityHint();scheduleQuote();save()});
+['submitDuration','submitRatio'].forEach(id=>$(id).addEventListener('change',()=>{updateCapabilityHint();scheduleQuote();save()}));
 function goView(v){document.querySelectorAll('.view').forEach(x=>x.classList.remove('active'));$('view-'+v).classList.add('active');document.querySelectorAll('.nav').forEach(x=>x.classList.toggle('active',x.dataset.view===v));if(v==='videos')updateSubmitHint();window.scrollTo({top:0,behavior:'smooth'})}
 document.querySelectorAll('.nav').forEach(n=>n.addEventListener('click',()=>goView(n.dataset.view)));
 $('angleChips').addEventListener('click',e=>{const c=e.target.closest('.chip');if(!c)return;document.querySelectorAll('#angleChips .chip').forEach(x=>x.classList.remove('selected'));c.classList.add('selected');selectedAngle=c.dataset.angle});
@@ -459,7 +510,7 @@ async function logout(){try{await fetch('/api/logout',{method:'POST',headers:{'C
 async function api(url,opts){const r=await fetch(url,opts);if(r.status===401){showLoginGate();throw new Error('登录已过期，请重新输入访问密码。')}return r}
 let quoteTimer=null; let quoteSeq=0;
 function scheduleQuote(){clearTimeout(quoteTimer);quoteTimer=setTimeout(()=>{if(provider()==='nonlinear'&&memory.nlKey)quoteNow(true)},500)}
-function nlParams(){return {duration_s:+$('submitDuration').value,aspect_ratio:$('submitRatio').value,resolution:$('resolution').value,count:1}}
+function nlParams(){const p={duration_s:+$('submitDuration').value,aspect_ratio:$('submitRatio').value,count:1};const r=$('resolution').value;if(r)p.resolution=r;return p}
 async function quoteNow(silent){
  const out=$('quoteText');
  if(provider()!=='nonlinear'){out.textContent='KOKO 按条扣积分，没有报价接口；价格见「接口设置 → 刷新模型价格」。';return null}
