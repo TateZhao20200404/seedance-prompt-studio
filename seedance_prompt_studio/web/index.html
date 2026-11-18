@@ -49,13 +49,13 @@ button,input,textarea,select{font:inherit}button{cursor:pointer;border:0;border-
           </div>
         </div>
         <div class="panel">
-          <div class="panel-head"><div><h3>参考图 / 参考视频</h3><p>可上传最多 9 张图片和 3 段视频，提交任务时会作为 KOKO 参考素材；文件只在本地读取并随任务发送。</p></div><span class="pill">OPTIONAL</span></div>
+          <div class="panel-head"><div><h3>参考图 / 参考视频</h3><p>可上传最多 9 张图片和 3 段视频，提交时作为参考素材：KOKO 以 Base64 随任务发送，NonLinear 会先上传再提交；文件只在本地读取。</p></div><span class="pill">OPTIONAL</span></div>
           <div class="uploadbox">
             <div class="row"><input type="file" id="productMedia" accept="image/png,image/jpeg,image/webp,video/mp4,video/webm,video/quicktime" multiple /><span class="muted" style="font-size:11px">图片：JPEG / PNG / WebP，单张 ≤ 6 MB，最多 9 张 · 视频：MP4 / WebM / MOV，单段 ≤ 20 MB，最多 3 段；含真人脸部的素材请先确认平台真人素材授权要求。</span></div>
             <div class="thumbs" id="imageThumbs"></div>
             <div class="thumbs" id="videoThumbs"></div>
           </div>
-          <div class="hint">图片用于锁定商品外观；参考视频用于锁定动作、镜头或商品使用方式，仅 koko-sd20 / koko-sd20-fast 支持，dp-sd20 不支持参考视频。</div>
+          <div class="hint">图片用于锁定商品外观；参考视频用于锁定动作、镜头或商品使用方式。KOKO 仅 koko-sd20 / koko-sd20-fast 支持参考视频（dp-sd20 不支持）；NonLinear 需要 Key 具备 library 权限才能上传素材。</div>
         </div>
         <div class="row" style="justify-content:space-between"><span class="muted" id="productSaveText">修改会自动保存在当前浏览器。</span><button class="primary" onclick="goView('prompts')">下一步：生成创意提示词 →</button></div>
       </section>
