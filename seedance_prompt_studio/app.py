@@ -16,6 +16,7 @@ PORT = int(os.environ.get("SPS_PORT", "8765"))
 KOKO_API = "https://pay.kokoai.online/openapi/v1"
 NL_API = "https://nonlinear.diy/api"
 NL_MEDIA_BASE = "https://nonlinear.diy"
+NL_PROMPT_LIMIT = 2000
 SESSION_COOKIE = "sps_session"
 SESSION_TTL = 12 * 3600
 LOGIN_WINDOW = 60
@@ -542,6 +543,9 @@ class Handler(SimpleHTTPRequestHandler):
         prompt = str(data.get("prompt") or "").strip()
         if not prompt:
             raise ValueError("提示词不能为空。")
+        if len(prompt) > NL_PROMPT_LIMIT:
+            raise ValueError("NonLinear 单条提示词上限 %d 字符，当前 %d 字符。请压缩提示词，或改用 KOKO 服务商（上限 8000 / 15000 字符）。"
+                             % (NL_PROMPT_LIMIT, len(prompt)))
         model_id = str(data.get("model_id") or "").strip()
         if not model_id:
             raise ValueError("请先选择模型。")
@@ -615,9 +619,10 @@ class Handler(SimpleHTTPRequestHandler):
         return send_json(self, {"ok": True, "filename": path.name, "url": "/downloads/" + path.name, "size": len(raw), "content_type": content_type})
 
     def llm_generate(self, data):
-        endpoint = (data.get("endpoint") or "").strip() or SERVER_CONFIG["deepseek_endpoint"]
-        api_key = (data.get("api_key") or "").strip() or SERVER_CONFIG["deepseek_api_key"]
-        model = (data.get("model") or "").strip() or SERVER_CONFIG["deepseek_model"]
+        forced = bool(SERVER_CONFIG["deepseek_api_key"])
+        endpoint = SERVER_CONFIG["deepseek_endpoint"] if forced else ((data.get("endpoint") or "").strip() or SERVER_CONFIG["deepseek_endpoint"])
+        api_key = SERVER_CONFIG["deepseek_api_key"] if forced else ((data.get("api_key") or "").strip() or SERVER_CONFIG["deepseek_api_key"])
+        model = SERVER_CONFIG["deepseek_model"] if forced else ((data.get("model") or "").strip() or SERVER_CONFIG["deepseek_model"])
         instruction = (data.get("instruction") or "").strip()
         if not endpoint.startswith("https://"):
             raise ValueError("LLM endpoint 必须是完整的 HTTPS Chat Completions 地址。")
@@ -655,12 +660,15 @@ class Handler(SimpleHTTPRequestHandler):
             "ok": True,
             "server_key": bool(SERVER_CONFIG["nonlinear_api_key"]),
             "org_id": SERVER_CONFIG["nonlinear_org_id"],
+            "prompt_limit": NL_PROMPT_LIMIT,
         })
 
     def llm_config(self, data):
+        forced = bool(SERVER_CONFIG["deepseek_api_key"])
         return send_json(self, {
             "ok": True,
-            "server_key": bool(SERVER_CONFIG["deepseek_api_key"]),
+            "server_key": forced,
+            "forced": forced,
             "endpoint": SERVER_CONFIG["deepseek_endpoint"],
             "model": SERVER_CONFIG["deepseek_model"],
         })

@@ -15,7 +15,10 @@ Seedance Prompt Studio（本地版）
 NonLinear 接入说明
 ------------------
 - API Base：https://nonlinear.diy/api，文档：https://nonlinear.diy/developers
-- 在「接口设置 → NonLinear」粘贴 nl_live_... 密钥，点「查询余额」可读取可用 credits 并加载可用模型。
+- 密钥与团队池建议统一在服务端配置（见下一节）；未配置时可在「接口设置 → NonLinear」粘贴 nl_live_... 密钥，点「查询余额」加载可用模型。
+- 提示词上限：NonLinear 平台单条提示词最多 2000 字符（所有视频模型一致），超过会返回 400 `prompt exceeds 2000 characters`。工具会在提交前拦截并提示。
+- 超限处理：提示词卡片显示「当前字数 / 2000」并标红；点「压缩超长提示词」会用统一 DeepSeek 压到 2000 字符以内（保留商品事实、镜头顺序与时长结构；压得过短会自动再扩写回细节）。提交时若仍超限，会弹窗询问是否自动压缩。
+- 不能把一条提示词拆成多批提交：每次生成只接受一条提示词，拆开只会得到多段互不连贯的视频，而不是更长的成片。要么压缩提示词，要么改用 KOKO（上限 8000 / 15000 字符）。
 - 模型列表来自 GET /models（只显示 kind=video 且 available 的模型），单价是 credits/秒，时长为该模型允许的秒数区间。
 - 分辨率、画面比例、参考素材上限都从模型的 pricing 元数据读取：pricing.resolutions 决定可选分辨率，每个分辨率的 sizes 决定可用比例，max_images / max_videos 决定素材上限。
 - 若模型没有 pricing 元数据（分辨率固定，如 seedance / minimax-h3），分辨率下拉会锁定为「模型默认分辨率」，提交时不会发送 resolution，避免被上游忽略或报错。
@@ -113,11 +116,10 @@ DeepSeek 母提示词裂变
 ---------------------------------------
 1. 复制 server_config.example.json 为 server_config.json（与 app.py 同目录，已加入 .gitignore）。
 2. 填写 deepseek_api_key，可选改 deepseek_endpoint / deepseek_model，然后重启服务。
-3. 之后所有使用者打开页面直接可用，浏览器里不再需要填 Key；启动窗口会显示
-   "Unified DeepSeek key: configured"。
+3. 配置后为强制生效：所有人生成提示词都会使用服务器统一 Key、接口地址与模型，浏览器里填写的 DeepSeek Key / 地址 / 模型会被忽略且不可编辑。
 4. 也可用环境变量覆盖（优先级高于文件）：SPS_DEEPSEEK_KEY / SPS_DEEPSEEK_ENDPOINT / SPS_DEEPSEEK_MODEL。
-5. 个人仍可在「接口设置」填写自己的 Key，填写后优先使用个人 Key，且只存在页面内存中。
-6. 统一 Key 只在服务端使用，永远不会下发到浏览器；日志不打印 Key。
+5. 统一 Key 只在服务端使用，永远不会下发到浏览器；日志不打印 Key。
+6. 未配置统一 Key 时，个人可在「接口设置」填写自己的 Key（仅存在页面内存）。
 
 默认接入 DeepSeek 官方 Chat Completions：https://api.deepseek.com/chat/completions，模型 deepseek-flash（关闭思考模式，要求 JSON 输出）。
 
