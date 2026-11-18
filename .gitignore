@@ -6,6 +6,9 @@ __pycache__/
 seedance_prompt_studio/downloads/*
 !seedance_prompt_studio/downloads/.keep
 
+# 局域网共享的访问密码
+access_code.txt
+
 # 系统与编辑器
 .DS_Store
 Thumbs.db

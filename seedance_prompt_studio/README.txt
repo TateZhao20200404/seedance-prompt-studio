@@ -14,15 +14,37 @@ Seedance Prompt Studio（本地版）
 -------------
 1. 解压整个文件夹。
 2. 双击 start_mac.command。
-3. 浏览器打开 http://127.0.0.1:8765
+3. 启动窗口会打印本机地址、局域网地址和访问密码，把局域网地址发给同事即可。
 4. 关闭时回到启动窗口按 Control + C。
 
 启动（Windows）
 ---------------
 1. 解压整个文件夹。
 2. 双击 start_windows.bat。
-3. 浏览器打开 http://127.0.0.1:8765
+3. 启动窗口会打印本机地址、局域网地址和访问密码，把局域网地址发给同事即可。
 4. 关闭命令窗口即可停止服务。
+
+局域网共享与访问密码
+--------------------
+- 服务默认监听 0.0.0.0:8765，同一局域网的设备都能通过 http://<你的内网IP>:8765 打开。
+- 首次启动会在程序目录生成 access_code.txt（随机访问密码），并打印在启动窗口；修改后重启生效。
+- 也可用环境变量指定，优先级高于文件：
+    set SPS_PASSWORD=你的密码      (Windows)
+    export SPS_PASSWORD=你的密码   (macOS / Linux)
+- 想只允许本机使用：set SPS_HOST=127.0.0.1 后启动。
+- 端口可改：set SPS_PORT=9000。
+- 登录后会话保存在 HttpOnly Cookie 中，有效期 12 小时；「接口设置 → 退出登录」可立即结束会话。
+- 同一 IP 60 秒内连续输错 10 次会议被临时锁定（返回 429），稍等即可。
+- 首次对外访问若被拦截，需要放行 Windows 防火墙（管理员 PowerShell）：
+    netsh advfirewall firewall add rule name="Seedance Studio 8765" dir=in action=allow protocol=TCP localport=8765
+  删除规则：netsh advfirewall firewall delete rule name="Seedance Studio 8765"
+
+安全提示
+--------
+- 服务走的是 HTTP，不是 HTTPS。同一局域网内的其他人理论上可以嗅探到请求内容，包括你填写的 API Key 和提交的提示词。只在自己信任的网络里使用，不要接到公共 WiFi 后对外开放。
+- API Key 只存在各自浏览器的页面内存里，刷新页面即失效，不会写入服务器文件；因此每个使用者都用自己的 Key，消耗各自的额度。
+- 参考素材和提示词会经本机服务转发到 KOKO / DeepSeek，属于第三方 API 调用，请确认符合这两家的数据处理条款。
+- 生成的视频落在运行服务的电脑的 downloads 目录，已登录的用户都能通过 /downloads/ 下载。
 
 依赖
 ----
