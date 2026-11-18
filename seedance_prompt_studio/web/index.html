@@ -1,0 +1,297 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Seedance Prompt Studio</title>
+<style>
+:root{--bg:#f5f6fa;--panel:#fff;--ink:#151823;--muted:#747b8c;--line:#e8eaf1;--brand:#635bff;--brand2:#8c84ff;--mint:#eafaf4;--green:#16845d;--amber:#fff5df;--red:#bf4d4d;--shadow:0 8px 28px rgba(25,30,55,.06)}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.55 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif}
+button,input,textarea,select{font:inherit}button{cursor:pointer;border:0;border-radius:10px;padding:10px 14px;font-weight:650;transition:.16s}button:disabled{opacity:.45;cursor:not-allowed}.primary{background:var(--brand);color:#fff;box-shadow:0 5px 12px #635bff26}.primary:hover{background:#5149ea}.secondary{background:#f0f1f7;color:#34394b}.ghost{background:transparent;border:1px solid var(--line);color:#454b5d}.danger{background:#fff0ef;color:#b83c3c}.small{padding:7px 10px;font-size:12px;border-radius:8px}.wrap{max-width:1440px;margin:auto;padding:26px 28px 50px}.top{display:flex;align-items:center;justify-content:space-between;margin-bottom:22px}.brand{display:flex;align-items:center;gap:13px}.logo{width:42px;height:42px;border-radius:13px;background:linear-gradient(140deg,#655cff,#9e8cff);display:grid;place-items:center;color:white;font-size:21px;box-shadow:0 6px 16px #635bff40}.brand h1{font-size:19px;margin:0;font-weight:800;letter-spacing:-.3px}.brand p{margin:1px 0 0;color:var(--muted);font-size:12px}.topright{display:flex;gap:9px;align-items:center}.status{font-size:12px;color:var(--green);background:var(--mint);padding:6px 10px;border-radius:30px}.layout{display:grid;grid-template-columns:260px minmax(0,1fr);gap:20px}.side,.panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow)}.side{padding:14px;height:max-content;position:sticky;top:16px}.nav{display:flex;align-items:center;gap:11px;padding:12px;border-radius:10px;color:#646b7d;font-weight:650;margin-bottom:4px;cursor:pointer}.nav.active{background:#f0efff;color:var(--brand)}.nav .ico{width:22px;text-align:center;font-size:16px}.side-note{margin-top:18px;padding:13px;background:#f8f8fc;border-radius:11px;color:var(--muted);font-size:12px}.main{min-width:0}.view{display:none}.view.active{display:block}.hero{display:flex;justify-content:space-between;align-items:flex-end;margin:3px 0 17px}.hero h2{margin:0;font-size:22px;letter-spacing:-.5px}.hero p{margin:5px 0 0;color:var(--muted)}.pill{font-size:11px;border-radius:30px;padding:4px 8px;background:#f0efff;color:#5c55db;font-weight:700}.panel{padding:20px;margin-bottom:16px}.panel-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:16px}.panel-head h3{font-size:15px;margin:0}.panel-head p{margin:3px 0 0;color:var(--muted);font-size:12px}.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}.field{display:flex;flex-direction:column;gap:6px;min-width:0}.field label{font-weight:700;font-size:12px;color:#4b5162}.field small{color:#8a90a0;font-size:11px}.field input,.field textarea,.field select{border:1px solid #dfe2eb;background:#fff;border-radius:9px;padding:10px 11px;outline:none;color:var(--ink);width:100%;min-width:0}.field input:focus,.field textarea:focus,.field select:focus{border-color:#928cff;box-shadow:0 0 0 3px #7268ff16}.field textarea{min-height:76px;resize:vertical}.full{grid-column:1/-1}.chips{display:flex;gap:8px;flex-wrap:wrap}.chip{background:#f3f4f8;color:#666d7d;padding:7px 10px;border-radius:8px;font-size:12px;cursor:pointer}.chip.selected{background:#efeeff;color:#5b53dd;border:1px solid #d9d6ff}.row{display:flex;align-items:center;gap:9px;flex-wrap:wrap}.muted{color:var(--muted)}.hint{font-size:12px;color:var(--muted);margin-top:5px}.bar{height:1px;background:var(--line);margin:17px 0}.metric{padding:14px;border:1px solid var(--line);border-radius:12px}.metric strong{display:block;font-size:23px;letter-spacing:-.5px}.metric span{font-size:12px;color:var(--muted)}.prompt-list{display:flex;flex-direction:column;gap:12px}.prompt-card{border:1px solid var(--line);border-radius:13px;padding:14px;background:#fff}.prompt-top{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}.prompt-title{font-size:14px;font-weight:750}.prompt-meta{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 0}.tag{background:#f3f4f8;color:#747b8b;border-radius:6px;padding:3px 7px;font-size:10px}.prompt-actions{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}.prompt-summary{font-size:12px;color:#697183;margin:10px 0}.prompt-card textarea{width:100%;min-height:210px;border:1px solid #e4e6ee;border-radius:9px;padding:11px;font:12px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;resize:vertical}.card-bottom{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:9px}.task-row{display:grid;grid-template-columns:minmax(200px,1.2fr) .9fr .8fr 1.2fr auto;gap:12px;align-items:center;border-bottom:1px solid var(--line);padding:12px 0;font-size:12px}.task-row:last-child{border:0}.state{padding:4px 8px;border-radius:20px;font-size:10px;background:#f0f1f5;color:#646b7b;display:inline-block}.state.succeeded{background:#e7f8ef;color:#18865b}.state.failed{background:#fff0ef;color:#b84242}.state.running{background:#eef3ff;color:#4666c7}.state.queued,.state.submitting{background:#fff5df;color:#97691b}.state.completed{background:#e7f8ef;color:#18865b}.empty{padding:34px 15px;text-align:center;color:#9096a5;border:1px dashed #dfe2eb;border-radius:12px}.empty b{display:block;color:#545b6b;margin-bottom:4px}.uploadbox{border:1px dashed #cfd3e0;background:#fafaff;border-radius:11px;padding:14px}.thumbs{display:flex;gap:8px;flex-wrap:wrap;margin-top:9px}.thumb-wrap{position:relative;width:66px}.thumb{width:66px;height:66px;object-fit:cover;border-radius:8px;border:1px solid var(--line);display:block;background:#000}.thumb-name{display:block;font-size:10px;color:var(--muted);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.thumb-del{position:absolute;top:-6px;right:-6px;width:20px;height:20px;line-height:1;padding:0;border-radius:50%;background:#25283a;color:#fff;font-size:12px}.check{display:flex;align-items:center;gap:7px;color:#535a6b;font-size:12px}.check input{width:auto}.notice{padding:11px 13px;border-radius:10px;background:#fff8e9;color:#876124;font-size:12px}.successbox{padding:11px 13px;border-radius:10px;background:#edf9f3;color:#277653;font-size:12px}.settings{display:grid;grid-template-columns:1fr 1fr;gap:14px}.hidden{display:none!important}.footer{color:#9a9fad;font-size:11px;text-align:center;margin:18px}.mobile-menu{display:none}
+@media(max-width:980px){.layout{grid-template-columns:1fr}.side{position:static;display:flex;overflow:auto;padding:8px}.nav{white-space:nowrap;margin:0;padding:10px}.side-note{display:none}.grid3{grid-template-columns:1fr 1fr}}
+@media(max-width:640px){.wrap{padding:15px 12px 35px}.top{align-items:flex-start}.topright .status{display:none}.brand h1{font-size:16px}.grid2,.grid3,.settings{grid-template-columns:1fr}.hero{display:block}.task-row{grid-template-columns:1fr 1fr}.task-row>*:nth-child(3){display:none}.panel{padding:15px}.prompt-top{display:block}.prompt-actions{justify-content:flex-start;margin-top:10px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div class="brand"><div class="logo">✦</div><div><h1>Seedance Prompt Studio</h1><p>商品短视频批量创意与生成工作台</p></div></div>
+    <div class="topright"><span class="status" id="serverStatus">● 本地服务检测中</span><button class="ghost small" onclick="exportProject()">导出项目</button></div>
+  </header>
+  <div class="layout">
+    <aside class="side">
+      <div class="nav active" data-view="product"><span class="ico">▦</span>商品资料</div>
+      <div class="nav" data-view="prompts"><span class="ico">✧</span>创意与提示词</div>
+      <div class="nav" data-view="videos"><span class="ico">▶</span>视频生成中心</div>
+      <div class="nav" data-view="settings"><span class="ico">⚙</span>接口设置</div>
+      <div class="side-note"><b>工作流</b><br>录入真实商品资料 → 生成多角度创意 → 编辑提示词 → 批量提交 Seedance → 下载成片。<br><br>项目内容保存在当前浏览器；API 密钥不会保存。</div>
+    </aside>
+    <main class="main">
+      <!-- PRODUCT -->
+      <section class="view active" id="view-product">
+        <div class="hero"><div><h2>商品资料</h2><p>先把商品事实录清楚，提示词才不会替你发明卖点。</p></div><span class="pill">STEP 01 / 04</span></div>
+        <div class="panel">
+          <div class="panel-head"><div><h3>基础信息</h3><p>作为所有创意和视频提示词的共同信息源</p></div><button class="secondary small" onclick="loadExample()">填入示例商品</button></div>
+          <div class="grid2">
+            <div class="field"><label>商品名称 *</label><input id="productName" placeholder="例如：Kids Grip Socks" /></div>
+            <div class="field"><label>商品类目</label><select id="category"><option>服饰 / 配件</option><option>智能电子产品</option><option>玩具 / 礼品</option><option>家居 / 生活用品</option><option>美妆 / 个护</option><option>其他商品</option></select></div>
+            <div class="field full"><label>我的提示词 *</label><textarea id="productPrompt" style="min-height:180px" placeholder="把你的提示词写在这一栏：商品外观、真实卖点、目标用户、使用场景、痛点、价格以及必须避免的内容，都可以直接写在这里。"></textarea><small>这一栏会作为所有创意的商品事实来源，只写真实信息；没写的卖点不会被补充。</small></div>
+          </div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><div><h3>参考图 / 参考视频</h3><p>可上传最多 9 张图片和 3 段视频，提交任务时会作为 KOKO 参考素材；文件只在本地读取并随任务发送。</p></div><span class="pill">OPTIONAL</span></div>
+          <div class="uploadbox">
+            <div class="row"><input type="file" id="productMedia" accept="image/png,image/jpeg,image/webp,video/mp4,video/webm,video/quicktime" multiple /><span class="muted" style="font-size:11px">图片：JPEG / PNG / WebP，单张 ≤ 6 MB，最多 9 张 · 视频：MP4 / WebM / MOV，单段 ≤ 20 MB，最多 3 段；含真人脸部的素材请先确认平台真人素材授权要求。</span></div>
+            <div class="thumbs" id="imageThumbs"></div>
+            <div class="thumbs" id="videoThumbs"></div>
+          </div>
+          <div class="hint">图片用于锁定商品外观；参考视频用于锁定动作、镜头或商品使用方式，仅 koko-sd20 / koko-sd20-fast 支持，dp-sd20 不支持参考视频。</div>
+        </div>
+        <div class="row" style="justify-content:space-between"><span class="muted" id="productSaveText">修改会自动保存在当前浏览器。</span><button class="primary" onclick="goView('prompts')">下一步：生成创意提示词 →</button></div>
+      </section>
+
+      <!-- PROMPTS -->
+      <section class="view" id="view-prompts">
+        <div class="hero"><div><h2>创意与提示词</h2><p>批量生成不同营销角度，输出可直接用于 Seedance 2.0 的完整镜头指令。</p></div><span class="pill">STEP 02 / 04</span></div>
+        <div class="panel">
+          <div class="panel-head"><div><h3>生成设置</h3><p>默认按英国 TikTok Shop 纯商品营销展示设计，不强制剧情。</p></div></div>
+          <div class="field full" style="margin-bottom:14px"><label>母提示词 / 原始 Seedance 提示词（必填）</label><textarea id="motherPrompt" style="min-height:170px" placeholder="把你已经写好的 Seedance 提示词粘贴在这里。DeepSeek 会以这条提示词为创意母版，逐条裂变出不同版本，而不是从零套模板生成。尽量保留你希望固定的商品、风格、功能、场景和限制条件。"></textarea><div class="hint">裂变规则：保留母提示词的核心主题、商品事实和硬性限制；每条只在创意切入点、钩子、场景、人物动作、镜头顺序、运镜和口播表达上做有逻辑的变化。不会擅自改变产品参数。</div></div>
+          <div class="grid3">
+            <div class="field"><label>本次生成数量</label><select id="batchCount"><option>10</option><option>20</option><option selected>30</option><option>50</option><option>100</option></select></div>
+            <div class="field"><label>视频时长</label><select id="videoDuration"><option>8</option><option>10</option><option>12</option><option selected>15</option></select></div>
+            <div class="field"><label>画面比例</label><select id="videoRatio"><option selected>9:16</option><option>16:9</option><option>1:1</option><option>4:3</option><option>3:4</option></select></div>
+            <div class="field"><label>口播语言</label><select id="voiceLanguage"><option selected>British English</option><option>American English</option><option>中文普通话</option><option>No voiceover</option></select></div>
+            <div class="field"><label>视频总体风格</label><select id="videoStyle"><option selected>真实手机实拍 / UGC</option><option>高质感商业广告</option><option>干净的棚拍商品展示</option><option>生活方式氛围展示</option><option>快节奏 TikTok 原生风格</option></select></div>
+            <div class="field"><label>创意偏好</label><select id="creativePreference"><option selected>自动混合多种角度</option><option>强钩子 + 直接讲卖点</option><option>痛点切入 + 产品解决方案</option><option>纯商品多镜头展示</option><option>功能演示优先</option><option>价格 / 性价比优先</option></select></div>
+          </div>
+          <div class="bar"></div>
+          <div class="field"><label>本批次创意类型</label><div class="chips" id="angleChips">
+            <span class="chip selected" data-angle="all">自动混合</span><span class="chip" data-angle="hook">强钩子</span><span class="chip" data-angle="pain">痛点解决</span><span class="chip" data-angle="feature">功能演示</span><span class="chip" data-angle="detail">细节特写</span><span class="chip" data-angle="comparison">使用对比</span><span class="chip" data-angle="lifestyle">生活场景</span><span class="chip" data-angle="price">价格卖点</span><span class="chip" data-angle="gift">送礼场景</span><span class="chip" data-angle="unboxing">开箱展示</span>
+          </div><div class="hint">选择单一类型时，会围绕该方向生成不同镜头设计；选择自动混合时会分散创意类型。</div></div>
+          <div class="bar"></div>
+          <div class="row" style="justify-content:space-between;align-items:center"><span class="muted" style="font-size:12px">生成引擎：DeepSeek API（强制调用）</span><button class="primary" id="generateBtn" onclick="generateBatch()">✦ 生成提示词</button></div>
+          <div class="hint" id="generationStatus">每一条都会单独向 DeepSeek 发起一次 API 请求。生成进度会显示已完成的真实模型调用数量；没有配置母提示词时不会启动生成。</div>
+        </div>
+        <div class="row" style="justify-content:space-between;margin:18px 0 10px"><div><b>生成结果</b> <span class="muted" id="promptCount">0 条</span></div><div class="row"><button class="ghost small" onclick="selectAllPrompts(true)">全选</button><button class="ghost small" onclick="selectAllPrompts(false)">取消全选</button><button class="ghost small" onclick="exportPrompts('txt')">导出 TXT</button><button class="ghost small" onclick="exportPrompts('csv')">导出 CSV</button><button class="danger small" onclick="deleteSelectedPrompts()">删除选中</button></div></div>
+        <div class="prompt-list" id="promptList"><div class="empty"><b>还没有提示词</b>先填写商品资料，再点击“生成提示词”。</div></div>
+        <div class="row" style="justify-content:flex-end;margin-top:16px"><button class="primary" onclick="goView('videos')">下一步：提交 Seedance 生成视频 →</button></div>
+      </section>
+
+      <!-- VIDEOS -->
+      <section class="view" id="view-videos">
+        <div class="hero"><div><h2>视频生成中心</h2><p>勾选提示词并通过 KOKO API 提交 Seedance 2.0。任务异步运行，完成后可把视频保存到本地。</p></div><span class="pill">STEP 03 / 04</span></div>
+        <div class="panel">
+          <div class="panel-head"><div><h3>批量提交参数</h3><p>API 密钥在接口设置中填写；不会保存到浏览器或项目文件。</p></div><span class="pill">KOKO OPENAPI</span></div>
+          <div class="grid3">
+            <div class="field"><label>KOKO 模型</label><select id="seedanceModel"><option value="koko-sd20" selected>KOKO Seedance 2.0 稳定版（15 积分参考）</option><option value="koko-sd20-fast">KOKO Seedance 2.0 Fast（12 积分参考）</option><option value="dp-sd20">Seedance 2.0 满血版（25 积分参考）</option></select></div>
+            <div class="field"><label>分辨率</label><select id="resolution"><option>480p</option><option selected>720p</option></select></div>
+            <div class="field"><label>输出比例</label><select id="submitRatio"><option selected>9:16</option><option>16:9</option><option>1:1</option><option>4:3</option><option>3:4</option></select></div>
+            <div class="field"><label>输出时长（秒）</label><select id="submitDuration"><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option><option>10</option><option>11</option><option>12</option><option>13</option><option>14</option><option selected>15</option></select></div>
+          </div>
+          <div class="hint">可选时长、比例和分辨率会跟随所选 KOKO 模型调整；最终以 KOKO 返回的模型能力为准。</div>
+          <div class="bar"></div>
+          <div class="row" style="justify-content:space-between"><div class="muted" id="submitHint">待提交 0 条。视频生成会产生模型调用费用。</div><div class="row"><button class="ghost" onclick="goView('settings')">配置 API 密钥</button><button class="primary" onclick="submitSelected(this)">▶ 批量提交选中提示词</button></div></div>
+          <div class="hint">系统按顺序逐条提交，降低突发请求风险。提交前请核对模型、时长、分辨率和费用。</div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><div><h3>任务列表</h3><p>任务状态从 KOKO 查询；完成后读取 video_url 并下载原文件。</p></div><div class="row"><button class="ghost small" onclick="refreshAllTasks()">刷新任务状态</button><button class="ghost small" onclick="clearFinishedTasks()">清理已完成记录</button></div></div>
+          <div id="taskList"><div class="empty"><b>暂无生成任务</b>提交提示词后，任务会显示在这里。</div></div>
+        </div>
+      </section>
+
+      <!-- SETTINGS -->
+      <section class="view" id="view-settings">
+        <div class="hero"><div><h2>接口设置</h2><p>连接 KOKO 视频生成 API；可选连接兼容 OpenAI Chat Completions 的创意模型。</p></div><span class="pill">STEP 04 / 04</span></div>
+        <div class="panel">
+          <div class="panel-head"><div><h3>KOKO / Seedance 2.0</h3><p>通过 KOKO OpenAPI 创建任务、查询状态和获取视频文件。</p></div><span class="pill">KOKO VIDEO API</span></div>
+          <div class="grid2">
+            <div class="field full"><label>KOKO API Key</label><input type="password" id="seedanceKey" autocomplete="off" placeholder="粘贴 KOKO API Key（koko_live_...）" /><small>密钥仅保留在当前页面内存中；刷新页面后需重新填写。不要把密钥发给任何人。</small></div>
+            <div class="field"><label>API 地址</label><input value="https://pay.kokoai.online/openapi/v1" disabled /></div>
+            <div class="field"><label>API 连通性</label><div class="row"><span class="muted" id="apiTestText">尚未测试</span><button class="ghost small" onclick="testKoko()">测试 KOKO API</button></div></div>
+            <div class="field full"><label>账号余额 / 模型价格</label><div class="row"><span class="muted" id="kokoInfoText">填写 Key 后点击测试，读取账号实时价格。</span><button class="ghost small" onclick="loadKokoModels()">刷新模型价格</button></div></div>
+          </div>
+          <div class="notice" style="margin-top:14px">视频生成会按 KOKO 账号实际价格扣除积分。文档参考价：koko-sd20 为 15 积分/条，fast 为 12 积分/条；实际折扣价以 API 返回为准。提交前请核对模型、时长和分辨率。</div>
+          <div class="row" style="margin-top:13px"><a href="https://pay.kokoai.online/docs/SEEDANCE-OPENAPI.md" target="_blank" rel="noopener" class="muted">查看 KOKO API 文档 ↗</a><a href="https://wutuobang.kokoaii.top/" target="_blank" rel="noopener" class="muted">打开 KOKO 工作台 ↗</a></div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><div><h3>AI 提示词子任务接口</h3><p>每条提示词独立调用一次模型，不再把整批内容套进同一个模板。</p></div><span class="pill">AI PROMPT ENGINE</span></div>
+          <div class="settings">
+            <div class="field full"><label>DeepSeek API 接口地址</label><input id="llmEndpoint" value="https://api.deepseek.com/chat/completions" /></div>
+            <div class="field"><label>模型名称</label><input id="llmModel" value="deepseek-flash" /></div>
+            <div class="field"><label>DeepSeek API Key</label><input type="password" id="llmKey" autocomplete="off" placeholder="粘贴你的 DeepSeek API Key" /></div>
+            <div class="field"><label>连接测试</label><div class="row"><span class="muted" id="llmTestText">等待配置</span><button class="ghost small" onclick="testDeepSeek()">测试 DeepSeek</button></div></div>
+          </div>
+          <div class="hint">默认使用 DeepSeek 官方 Chat Completions 接口和 deepseek-flash。密钥只在本次运行的页面内存中使用，经本机 Python 后端转发，不写入项目文件或日志。生成提示词时，每条都会真实调用一次 DeepSeek API；测试连接只验证接口，不代替生成调用。</div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><div><h3>本地数据与隐私</h3><p>商品资料、提示词和任务记录保存在当前浏览器；生成的视频保存在安装目录的 downloads 文件夹。</p></div></div>
+          <div class="row"><button class="ghost" onclick="exportProject()">导出全部项目 JSON</button><label class="ghost small" style="cursor:pointer">导入项目 JSON<input type="file" id="importProjectFile" accept="application/json" hidden /></label><button class="danger small" onclick="resetProject()">清空本地项目</button></div>
+        </div>
+      </section>
+    </main>
+  </div>
+  <div class="footer">Seedance Prompt Studio · 本机运行工具 · 提示词内容需人工检查后再投放</div>
+</div>
+<script>
+const STORE='seedancePromptStudio_v1';
+let prompts=[]; let tasks=[]; let referenceImages=[]; let referenceVideos=[]; let selectedAngle='all';
+let memory={seedanceKey:'',llmKey:''};
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function productData(){return {name:$('productName').value.trim(),category:$('category').value,prompt:$('productPrompt').value.trim()}}
+function save(){const data={product:productData(),prompts,tasks,settings:{batchCount:$('batchCount').value,videoDuration:$('videoDuration').value,videoRatio:$('videoRatio').value,voiceLanguage:$('voiceLanguage').value,videoStyle:$('videoStyle').value,creativePreference:$('creativePreference').value,motherPrompt:$('motherPrompt').value,seedanceModel:$('seedanceModel').value,resolution:$('resolution').value,submitRatio:$('submitRatio').value,submitDuration:$('submitDuration').value}};try{localStorage.setItem(STORE,JSON.stringify(data));$('productSaveText').textContent='已自动保存 · '+new Date().toLocaleTimeString()}catch(e){$('productSaveText').textContent='本地存储空间不足，请导出项目备份。'}}
+const productFieldMap={name:'productName',prompt:'productPrompt'};
+const LEGACY_LABELS=[['appearance','Product appearance'],['features','Real selling points'],['audience','Target customer'],['useCase','Use context'],['painPoint','Customer pain point'],['price','Price or offer'],['avoid','Must avoid']];
+function applyProduct(product){
+ const data={...(product||{})};
+ if(!data.prompt){
+  const legacy=LEGACY_LABELS.filter(([k])=>String(data[k]||'').trim()).map(([k,label])=>label+': '+String(data[k]).trim()).join('\n');
+  if(legacy)data.prompt=legacy;
+ }
+ for(const [k,v] of Object.entries(data)){const el=$(productFieldMap[k]||k);if(el&&typeof v==='string')el.value=v}
+}
+function restore(){try{const d=JSON.parse(localStorage.getItem(STORE)||'{}');if(d.product)applyProduct(d.product);if(d.settings){for(const [k,v] of Object.entries(d.settings)){if($(k))$(k).value=v}}prompts=d.prompts||[];tasks=d.tasks||[];}catch(e){}renderPrompts();renderTasks();updateSubmitHint()}
+['productName','category','productPrompt','batchCount','videoDuration','videoRatio','voiceLanguage','videoStyle','creativePreference','motherPrompt','seedanceModel','resolution','submitRatio','submitDuration'].forEach(id=>$(id).addEventListener('input',save));
+const MODEL_SPECS={
+ 'koko-sd20':{durations:[4,5,6,7,8,9,10,11,12,13,14,15],ratios:['9:16','16:9','1:1','4:3','3:4'],resolutions:['480p','720p'],preferredDuration:'15',maxVideos:3},
+ 'koko-sd20-fast':{durations:[4,5,6,7,8,9,10,11,12,13,14,15],ratios:['9:16','16:9','1:1','4:3','3:4'],resolutions:['480p','720p'],preferredDuration:'15',maxVideos:3},
+ 'dp-sd20':{durations:[5,15],ratios:['9:16','16:9','1:1'],resolutions:['720p'],preferredDuration:'15',maxVideos:0}
+};
+function fillSelect(el,values,preferred){const prev=el.value;el.innerHTML=values.map(v=>`<option value="${v}">${v}</option>`).join('');el.value=values.includes(prev)?prev:(values.includes(preferred)?preferred:values[0])}
+function syncModelOptions(){const spec=MODEL_SPECS[$('seedanceModel').value]||MODEL_SPECS['koko-sd20'];fillSelect($('submitDuration'),spec.durations.map(String),spec.preferredDuration);fillSelect($('submitRatio'),spec.ratios,'9:16');fillSelect($('resolution'),spec.resolutions,'720p')}
+$('seedanceModel').addEventListener('change',()=>{syncModelOptions();save()});
+function goView(v){document.querySelectorAll('.view').forEach(x=>x.classList.remove('active'));$('view-'+v).classList.add('active');document.querySelectorAll('.nav').forEach(x=>x.classList.toggle('active',x.dataset.view===v));if(v==='videos')updateSubmitHint();window.scrollTo({top:0,behavior:'smooth'})}
+document.querySelectorAll('.nav').forEach(n=>n.addEventListener('click',()=>goView(n.dataset.view)));
+$('angleChips').addEventListener('click',e=>{const c=e.target.closest('.chip');if(!c)return;document.querySelectorAll('#angleChips .chip').forEach(x=>x.classList.remove('selected'));c.classList.add('selected');selectedAngle=c.dataset.angle});
+function loadExample(){$('productName').value='Kids Non-Slip Grip Socks';$('category').value='服饰 / 配件';$('productPrompt').value='Product: a pack of colourful children’s crew socks with ribbed cuffs, soft knitted fabric, small playful patterns, and silicone grip dots across the soles. Keep the exact colours, pattern placement, cuff shape and sole grip layout consistent with the reference photos.\nReal selling points (use only these): soft and breathable cotton-blend fabric; stretchy ribbed cuffs; non-slip silicone grips on the soles; multiple pairs in one pack.\nTarget customer: parents of toddlers and young children in the UK.\nUse context: at home, nursery, indoor playtime.\nCustomer pain point: children running around on smooth floors in ordinary socks.\nPrice: none supplied — do not show or mention any price or discount.\nMust avoid: invented safety certifications, medical claims, customer reviews or discounts; changing the sock colours, patterns, sole grip design or pack quantity.';save()}
+const MAX_IMAGES=9, MAX_VIDEOS=3, IMAGE_LIMIT_MB=6, VIDEO_LIMIT_MB=20, MEDIA_TOTAL_MB=55;
+const IMAGE_TYPES=['image/jpeg','image/png','image/webp'], VIDEO_TYPES=['video/mp4','video/webm','video/quicktime'];
+function renderMediaThumbs(){
+ const ih=$('imageThumbs'), vh=$('videoThumbs');
+ ih.innerHTML=referenceImages.map((x,i)=>`<div class="thumb-wrap"><img class="thumb" src="${x.data_url}" alt="" /><button class="thumb-del" onclick="removeImage(${i})" title="移除">×</button></div>`).join('');
+ vh.innerHTML=referenceVideos.map((x,i)=>`<div class="thumb-wrap"><video class="thumb" src="${x.data_url}" muted preload="metadata"></video><span class="thumb-name" title="${esc(x.name)}">${esc(x.name)}</span><button class="thumb-del" onclick="removeVideo(${i})" title="移除">×</button></div>`).join('');
+ updateSubmitHint();
+}
+function removeImage(i){referenceImages.splice(i,1);renderMediaThumbs()}
+function removeVideo(i){referenceVideos.splice(i,1);renderMediaThumbs()}
+$('productMedia').addEventListener('change',async e=>{
+ const files=[...e.target.files];
+ for(const f of files){
+  if(IMAGE_TYPES.includes(f.type)){
+   if(referenceImages.length>=MAX_IMAGES){alert(`参考图最多 ${MAX_IMAGES} 张，${f.name} 已跳过。`);continue}
+   if(f.size>IMAGE_LIMIT_MB*1024*1024){alert(`${f.name} 大于 ${IMAGE_LIMIT_MB}MB，已跳过。`);continue}
+   const data=await readFileAsDataUrl(f);referenceImages.push({name:f.name,data_url:data});
+  }else if(VIDEO_TYPES.includes(f.type)){
+   if(referenceVideos.length>=MAX_VIDEOS){alert(`参考视频最多 ${MAX_VIDEOS} 段，${f.name} 已跳过。`);continue}
+   if(f.size>VIDEO_LIMIT_MB*1024*1024){alert(`${f.name} 大于 ${VIDEO_LIMIT_MB}MB，请先压缩或裁剪后再上传。`);continue}
+   const data=await readFileAsDataUrl(f);referenceVideos.push({name:f.name,data_url:data});
+  }else{
+   alert(`${f.name} 格式不支持：图片仅支持 JPEG / PNG / WebP，视频仅支持 MP4 / WebM / MOV。`);
+  }
+ }
+ e.target.value='';
+ renderMediaThumbs();
+});
+function readFileAsDataUrl(file){return new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=reject;r.readAsDataURL(file)})}
+function mediaTooLarge(){const total=[...referenceImages,...referenceVideos].reduce((n,x)=>n+x.data_url.length,0);return total>MEDIA_TOTAL_MB*1024*1024}
+const angleDefs={
+ hook:{name:'强钩子',tag:'Hook-first',hooks:['Wait, have you seen this {name}?','This is one of those little finds that actually makes sense.','Stop scrolling for a closer look at this {name}.','I did not expect this detail to be so useful.','Here is why this {name} deserves a closer look.'],structure:'Open immediately on the strongest product visual. Use a close, attention-grabbing first frame and reveal the product within the first second.'},
+ pain:{name:'痛点解决',tag:'Problem / solution',hooks:['Still dealing with {pain}?','A simple way to make {use} easier.','If {pain} sounds familiar, take a look at this.','Here is a more practical option for {use}.'],structure:'Show the recognisable problem visually in the opening second, then cut directly to the product being used as a practical solution. Do not exaggerate the problem or promise an unverified result.'},
+ feature:{name:'功能演示',tag:'Feature demo',hooks:['Let me show you what this {name} can do.','Three useful details to notice on this {name}.','Here is a closer look at the features.','The details are what make this one interesting.'],structure:'Demonstrate real features in a clear sequence. Each feature must be visible on screen, not merely described by the voiceover.'},
+ detail:{name:'细节特写',tag:'Close-up details',hooks:['Look a little closer at the details.','The small details make all the difference.','A closer look at this {name}.','Take a second to notice the finish.'],structure:'Use macro and tight close-up shots of real material, construction, texture, controls or packaging. Keep enough context to recognise the whole product.'},
+ comparison:{name:'使用对比',tag:'Visual comparison',hooks:['There is a better way to do this.','The difference is in the details.','See the difference for yourself.','One quick comparison worth seeing.'],structure:'Use a simple visual comparison between a generic ordinary approach and this product. Do not show or name a competitor brand and do not claim superiority beyond supplied facts.'},
+ lifestyle:{name:'生活场景',tag:'Lifestyle use',hooks:['A handy little part of everyday life.','This is made for real everyday moments.','An everyday essential worth a closer look.','Here is how it fits into a normal day.'],structure:'Show the product naturally in a believable UK everyday setting. Keep the product clearly visible and the presentation focused on its practical use, not a scripted drama.'},
+ price:{name:'价格卖点',tag:'Value angle',hooks:['A closer look before you scroll past.','More to see in this little product.','Here is what you get in the pack.','Let us take a look at what is included.'],structure:'Emphasise pack contents, practical value and visible details. Mention a price or offer only when the user provided an exact current price.'},
+ gift:{name:'送礼场景',tag:'Gift angle',hooks:['A lovely little gift idea to keep in mind.','Need a practical gift idea? Take a look.','A gift that is useful as well as lovely.','Here is a gift idea worth a closer look.'],structure:'Show a neat, appealing gift-ready presentation and the product details. Do not invent packaging or claim it is gift boxed unless confirmed.'},
+ unboxing:{name:'开箱展示',tag:'Unboxing',hooks:['Let us see exactly what comes in the pack.','A quick unboxing of this {name}.','Here is what you get when it arrives.','First look at what is inside.'],structure:'Show the real package being opened, contents laid out neatly, then close-up details and a final hero shot. Do not invent extra accessories or quantities.'}
+};
+function getAngles(n){if(selectedAngle!=='all')return Array(n).fill(selectedAngle);let pref=$('creativePreference').value;let keys=Object.keys(angleDefs);if(pref.includes('痛点'))keys=['pain','feature','lifestyle','comparison','hook','detail'];else if(pref.includes('功能'))keys=['feature','detail','hook','lifestyle','comparison'];else if(pref.includes('纯商品'))keys=['detail','feature','unboxing','lifestyle'];else if(pref.includes('价格'))keys=['price','unboxing','feature','hook','gift'];return Array.from({length:n},(_,i)=>keys[i%keys.length]);}
+async function generateBatch(){
+ const p=productData();
+ const motherPrompt=$('motherPrompt').value.trim();
+ if(!motherPrompt){alert('请先粘贴一条母提示词。DeepSeek 将以它为基础进行裂变。');$('motherPrompt').focus();return}
+ if(!p.name&&!p.prompt){if(!confirm('你没有填写商品名称和提示词。将完全依据母提示词裂变，模型无法核实母提示词以外的商品细节。是否继续？'))return}
+ if(!$('llmEndpoint').value.trim()||!$('llmModel').value.trim()||!memory.llmKey){alert('请先到“接口设置”填写 DeepSeek API Key。KOKO Key 不能代替 DeepSeek Key。');goView('settings');return}
+ const n=+$('batchCount').value, btn=$('generateBtn');
+ btn.disabled=true;let done=0,failed=0;btn.textContent=`正在调用 DeepSeek 0/${n}`;$('generationStatus').textContent=`DeepSeek API 调用中：0/${n}。每条提示词对应一次独立请求。模型：${$('llmModel').value.trim()}`;
+ const anglePool=selectedAngle==='all'?getAngles(n):Array(n).fill(selectedAngle);
+ const strategies=[
+  '开场直接展示产品最吸睛的真实细节，随后快速拉远展示整体，再做功能演示',
+  '第一镜头展示消费者熟悉的使用场景，第二镜头立刻切产品解决方案，之后连续展示细节',
+  '用一个连续、清晰的手部操作作为视觉钩子，镜头跟随产品动作，不使用剧情人物对话',
+  '从产品整体英雄镜头开始，采用俯拍、侧面、微距的三段式纯展示剪辑',
+  '用包装打开或产品拿出的真实动作开场，重点交代包装内实际包含的商品',
+  '用前后状态或普通使用方式与产品展示做直观对照，不贬低竞品、不虚构效果',
+  '采用创作者手持手机的第一视角，像真实 TikTok 用户分享好物一样自然展示',
+  '围绕一个核心卖点做完整可视化演示，避免一条视频塞入太多功能',
+  '先给出极近距离材质/结构特写，再通过连续切镜展示产品全貌和实际使用'
+ ];
+ const existing=prompts.slice(0,80).map(x=>({hook:x.hook||'',title:x.title||'',angle:x.angle||''}));
+ const batch=new Array(n);let cursor=0;
+ async function worker(){while(true){const i=cursor++;if(i>=n)return;const angle=anglePool[i];try{
+   const item=await generateOnePrompt(p,motherPrompt,i,n,angle,strategies[i%strategies.length],existing,batch.filter(Boolean));
+   batch[i]=item;done++;
+  }catch(e){failed++;batch[i]={id:'p_'+Date.now()+'_'+i+'_'+Math.random().toString(36).slice(2,7),title:`生成失败 · 子任务 ${i+1}`,angle,angleName:angleDefs[angle]?.name||angle,hook:'',tag:'子任务失败',prompt:`该条独立生成失败：${e.message}`,selected:false,createdAt:new Date().toISOString(),duration:+$('videoDuration').value,ratio:$('videoRatio').value,error:e.message};done++}
+  btn.textContent=`DeepSeek 生成中 ${done}/${n}（失败 ${failed}）`;$('generationStatus').textContent=`DeepSeek API 已完成 ${done}/${n} 次请求；失败 ${failed} 次。每条结果均由模型单独生成。`;
+  const ready=batch.filter(Boolean);prompts=[...ready.filter(x=>!x.error),...prompts.filter(x=>!ready.some(y=>y.id===x.id))];save();renderPrompts();
+ }}
+ try{await Promise.all(Array.from({length:Math.min(3,n)},()=>worker()));const successful=batch.filter(x=>x&&!x.error);const failedItems=batch.filter(x=>x&&x.error);const batchIds=new Set(batch.filter(Boolean).map(x=>x.id));prompts=[...successful,...failedItems,...prompts.filter(x=>!batchIds.has(x.id))];save();renderPrompts();goView('prompts');toast(`DeepSeek 裂变完成：成功 ${successful.length}/${n}，失败 ${failed} 条`);$('generationStatus').textContent=`本批次结束：DeepSeek 成功生成 ${successful.length} 条，失败 ${failed} 条。`;if(failed)alert(`${failed} 条子任务生成失败。失败原因已显示在对应结果中，可单独重试。`)}
+ catch(e){alert('生成失败：'+e.message)}finally{btn.disabled=false;btn.textContent='✦ 生成提示词'}
+}
+function buildSinglePromptInstruction(p,motherPrompt,index,total,angle,strategy,existing,current){
+ const facts={...p,voice_language:$('voiceLanguage').value,visual_style:$('videoStyle').value,duration:$('videoDuration').value,ratio:$('videoRatio').value,creative_preference:$('creativePreference').value};
+ return `You are a prompt-variation specialist. Your task is to split the user's supplied MASTER PROMPT into ONE distinct, production-ready variation. This is not freeform generation from scratch. Task ${index+1} of ${total}. Return exactly one variation.\n\nMASTER PROMPT (PRIMARY SOURCE; preserve its core intent and constraints):\n${motherPrompt}\n\nVARIATION RULES:\n- Treat the master prompt as the source of truth for concept, product identity, claims, tone, style and hard constraints.\n- Preserve every explicit requirement unless it is clearly a variable creative element. Never contradict or dilute the master prompt.\n- Make this variation meaningfully different from the master and sibling variations by changing a coherent combination of hook, opening visual, setting, subject action, shot order, camera movement, pacing and spoken wording.\n- Do not merely paraphrase sentences or swap adjectives. Do not reuse the same opening formula or shot sequence.\n- Do not add product facts, functions, prices, discounts, quantities, certifications or claims that are absent from the master prompt and product facts.\n- If the master prompt specifies a fixed scene, actor, product appearance or format, keep it fixed; vary only what the master prompt leaves open.\n\nOUTPUT FORMAT: Create a Seedance 2.0 prompt. Respect the duration (${facts.duration}s), aspect ratio (${facts.ratio}) and language (${facts.voice_language}) only when these do not conflict with explicit instructions in the MASTER PROMPT. If the master prompt defines a different market, style, structure, tone or format, follow the master prompt.\n\nOPTIONAL CREATIVE ANGLE: ${angle}.\nOPTIONAL VISUAL NUDGE: ${strategy}. Use these only if compatible with the MASTER PROMPT; the master prompt always takes priority.\n\nPRODUCT FACTS (the only source of truth):\n${JSON.stringify(facts,null,2)}\n\nDO NOT DUPLICATE these earlier hooks/titles/angles. Create a genuinely different opening line and visual idea:\n${JSON.stringify([...existing,...current.map(x=>({hook:x.hook,title:x.title,angle:x.angle}))],null,2)}\n\nCREATIVE REQUIREMENTS:\n- Return exactly ONE concept. It must be substantially different from the listed previous concepts, not just synonym substitutions.\n- Choose one clear marketing idea and develop it. Do not cram every feature into every video.\n- If the MASTER PROMPT requests voiceover or a spoken hook, make it specific and natural for the market and language stated in the MASTER PROMPT. Do not force UK English when another language or market is specified.\n- Write a detailed, production-ready Seedance prompt with a timed shot-by-shot plan covering the duration specified by the MASTER PROMPT; use ${facts.duration} seconds only if the master prompt does not specify a duration. Specify what is physically visible, what the hands/person do, framing, camera movement, cut timing, and what feature each shot proves.\n- Make the shots visually distinct and physically plausible. No vague instructions such as “show the product from different angles” without specifying the actual shots/actions.\n- Keep the exact product design, colour, dimensions, pattern, branding, packaging and quantity consistent with the supplied product facts and reference media (images and videos).\n- Never invent product functions, specifications, price, discount, reviews, certifications, accessories or performance claims. If no exact price is supplied, do not mention price.\n- Include a CTA only if the MASTER PROMPT calls for one; keep it natural and appropriate to its market and format.\n- Do not add subtitles, floating text, fake UI, logos, or watermarks unless explicitly included in product facts.\n\nReturn ONLY one valid JSON object with keys: title (Chinese concise title), angle (one of hook,pain,feature,detail,comparison,lifestyle,price,gift,unboxing), hook (short opening line in the market language used by the master prompt), prompt (complete Seedance 2.0 prompt). No markdown fences, no array.`;
+}
+async function callPromptModel(instruction){
+ const r=await fetch('/api/llm/generate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({endpoint:$('llmEndpoint').value.trim(),model:$('llmModel').value.trim(),api_key:memory.llmKey,instruction})});
+ let j;try{j=await r.json()}catch(e){throw new Error('模型接口返回的不是有效 JSON')}
+ if(!r.ok||!j.ok)throw new Error(j.error||'LLM request failed');
+ let content=j.response?.choices?.[0]?.message?.content||'';
+ if(Array.isArray(content))content=content.map(x=>x.text||'').join('\n');
+ content=String(content).replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,'').trim();
+ let parsed;try{parsed=JSON.parse(content)}catch(e){throw new Error('模型没有按要求返回 JSON 对象：'+content.slice(0,180))}
+ if(Array.isArray(parsed))parsed=parsed[0];if(!parsed||typeof parsed!=='object')throw new Error('模型返回内容不是 JSON 对象');
+ if(!parsed.prompt||!parsed.hook)throw new Error('模型返回缺少 prompt 或 hook 字段');return parsed;
+}
+async function generateOnePrompt(p,motherPrompt,index,total,angle,strategy,existing,current){
+ const instruction=buildSinglePromptInstruction(p,motherPrompt,index,total,angle,strategy,existing,current);
+ let x=await callPromptModel(instruction);
+ const normalizedHook=String(x.hook||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+ const prior=[...existing,...current.map(y=>({hook:y.hook||''}))].map(y=>String(y.hook||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim());
+ if(normalizedHook&&prior.includes(normalizedHook)){
+  x=await callPromptModel(instruction+'\n\nRETRY: Your first answer repeated an existing hook. Generate a completely different hook and visual concept.');
+ }
+ const a=angleDefs[x.angle]?x.angle:angle;
+ return {id:'p_'+Date.now()+'_'+index+'_'+Math.random().toString(36).slice(2,7),title:x.title||`AI 创意方案 ${index+1}`,angle:a,angleName:angleDefs[a]?.name||'AI 创意',hook:x.hook||'',tag:'DeepSeek API 生成',prompt:x.prompt,selected:true,createdAt:new Date().toISOString(),duration:+$('videoDuration').value,ratio:$('videoRatio').value};
+}
+function renderPrompts(){const root=$('promptList');$('promptCount').textContent=prompts.length+' 条';if(!prompts.length){root.innerHTML='<div class="empty"><b>还没有提示词</b>先填写商品资料，再点击“生成提示词”。</div>';return}root.innerHTML=prompts.map((p,i)=>`<article class="prompt-card" data-id="${esc(p.id)}"><div class="prompt-top"><div style="min-width:0"><div class="row"><input type="checkbox" ${p.selected?'checked':''} onchange="togglePrompt('${p.id}',this.checked)" aria-label="选择"/><div class="prompt-title">${esc(p.title)}</div></div><div class="prompt-meta"><span class="tag">${esc(p.tag||p.angleName)}</span><span class="tag">${esc(p.duration||15)} 秒</span><span class="tag">${esc(p.ratio||'9:16')}</span><span class="tag">${new Date(p.createdAt).toLocaleString()}</span></div></div><div class="prompt-actions"><button class="ghost small" onclick="copyPrompt('${p.id}')">复制</button><button class="ghost small" onclick="downloadPrompt('${p.id}')">下载</button><button class="danger small" onclick="deletePrompt('${p.id}')">删除</button></div></div><div class="prompt-summary">钩子：${esc(p.hook||'查看完整提示词')} · 方向：${esc(p.angleName||p.angle||'自定义')}</div><details><summary class="muted" style="cursor:pointer;font-size:12px">展开 / 编辑完整 Seedance 提示词</summary><textarea id="prompt_${esc(p.id)}" spellcheck="false" oninput="updatePrompt('${p.id}',this.value)">${esc(p.prompt)}</textarea><div class="card-bottom"><span class="muted" style="font-size:11px">支持直接修改，保存后提交视频生成。</span><button class="secondary small" onclick="copyPrompt('${p.id}')">复制完整提示词</button></div></details></article>`).join('')}
+function togglePrompt(id,v){const p=prompts.find(x=>x.id===id);if(p){p.selected=v;save();updateSubmitHint()}}
+function updatePrompt(id,v){const p=prompts.find(x=>x.id===id);if(p){p.prompt=v;save()}}
+function selectAllPrompts(v){prompts.forEach(p=>p.selected=v);save();renderPrompts();updateSubmitHint()}
+function deletePrompt(id){prompts=prompts.filter(p=>p.id!==id);save();renderPrompts();updateSubmitHint()}
+function deleteSelectedPrompts(){const n=prompts.filter(p=>p.selected).length;if(!n)return;if(!confirm(`删除选中的 ${n} 条提示词？`))return;prompts=prompts.filter(p=>!p.selected);save();renderPrompts();updateSubmitHint()}
+async function copyPrompt(id){const p=prompts.find(x=>x.id===id);if(!p)return;try{await navigator.clipboard.writeText(p.prompt);toast('提示词已复制')}catch(e){const t=document.createElement('textarea');t.value=p.prompt;document.body.appendChild(t);t.select();document.execCommand('copy');t.remove();toast('提示词已复制')}}
+function downloadPrompt(id){const p=prompts.find(x=>x.id===id);if(p)downloadText(p.title.replace(/[\\/:*?"<>|]/g,'_')+'.txt',p.prompt)}
+function exportPrompts(type){const arr=prompts.filter(p=>p.selected);if(!arr.length){alert('请先选择要导出的提示词。');return}if(type==='txt'){downloadText('seedance_prompts.txt',arr.map((p,i)=>`# ${i+1} ${p.title}\n${p.prompt}`).join('\n\n'+'='.repeat(60)+'\n\n'))}else{const header=['title','angle','hook','prompt'];const rows=[header,...arr.map(p=>header.map(k=>p[k]||''))];const csv=rows.map(r=>r.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(',')).join('\r\n');downloadBlob('seedance_prompts.csv','\ufeff'+csv,'text/csv;charset=utf-8')}}
+function downloadText(name,text){downloadBlob(name,text,'text/plain;charset=utf-8')}
+function downloadBlob(name,text,type){const b=new Blob([text],{type});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;a.click();URL.revokeObjectURL(a.href)}
+function toast(t){const el=document.createElement('div');el.textContent=t;el.style='position:fixed;bottom:25px;left:50%;transform:translateX(-50%);padding:10px 16px;background:#25283a;color:white;border-radius:9px;z-index:9999;box-shadow:0 5px 20px #0002';document.body.appendChild(el);setTimeout(()=>el.remove(),1900)}
+function updateSubmitHint(){const n=prompts.filter(p=>p.selected).length;const refs=`参考图 ${referenceImages.length} 张 / 参考视频 ${referenceVideos.length} 段`;$('submitHint').textContent=`已选中 ${n} 条提示词 · ${refs}。视频生成会产生模型调用费用。`}
+function responseTaskId(r){return r?.id||r?.task_id||r?.data?.id||r?.data?.task_id||r?.response?.id||r?.response?.task_id||r?.response?.data?.id||''}
+async function submitSelected(btn){const chosen=prompts.filter(p=>p.selected);if(!chosen.length){alert('请先到“创意与提示词”选择要提交的视频提示词。');goView('prompts');return}if(!memory.seedanceKey){alert('请先到“接口设置”填写 KOKO API Key。');goView('settings');return}if(referenceVideos.length&&!MODEL_SPECS[$('seedanceModel').value]?.maxVideos){alert('当前模型不支持参考视频。请改用 koko-sd20 / koko-sd20-fast，或先移除参考视频。');goView('videos');return}if(mediaTooLarge()){alert(`参考素材总量过大（上限约 ${MEDIA_TOTAL_MB} MB），请压缩或减少素材后重试。`);goView('product');return}if(!confirm(`即将通过 KOKO 提交 ${chosen.length} 个视频任务（参考图 ${referenceImages.length} 张、参考视频 ${referenceVideos.length} 段）。将按 KOKO 账号实时价格扣积分，是否继续？`))return;if(btn){btn.disabled=true;btn.textContent='正在批量提交…'}let ok=0;for(let i=0;i<chosen.length;i++){const p=chosen[i];try{const images=referenceImages.map(x=>({name:x.name,data_url:x.data_url}));const videos=referenceVideos.map(x=>({name:x.name,data_url:x.data_url}));const res=await fetch('/api/koko/submit',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({api_key:memory.seedanceKey,model:$('seedanceModel').value,prompt:p.prompt,duration:+$('submitDuration').value,ratio:$('submitRatio').value,resolution:$('resolution').value,images,videos})});const j=await res.json();if(!res.ok||!j.ok)throw new Error(j.error||'Submit failed');const id=responseTaskId(j.response);if(!id)throw new Error('API returned no task ID: '+JSON.stringify(j.response));tasks.unshift({id,promptId:p.id,title:p.title,status:j.response.status||'queued',videoUrl:'',localUrl:'',createdAt:new Date().toISOString(),model:$('seedanceModel').value});ok++;save();renderTasks();await new Promise(r=>setTimeout(r,700))}catch(e){tasks.unshift({id:'local_failed_'+Date.now()+'_'+i,promptId:p.id,title:p.title,status:'failed',error:e.message,createdAt:new Date().toISOString()});save();renderTasks()}}if(btn){btn.disabled=false;btn.textContent='▶ 批量提交选中提示词'}toast(`提交结束：成功创建 ${ok}/${chosen.length} 个任务`);goView('videos')}
+function findField(obj,keys,depth=0){if(!obj||typeof obj!=='object'||depth>5)return '';for(const k of keys){if(typeof obj[k]==='string'&&obj[k].startsWith('http'))return obj[k]}for(const v of Object.values(obj)){const x=findField(v,keys,depth+1);if(x)return x}return ''}
+function renderTasks(){const root=$('taskList');if(!tasks.length){root.innerHTML='<div class="empty"><b>暂无生成任务</b>提交提示词后，任务会显示在这里。</div>';return}root.innerHTML=tasks.map(t=>{const state=t.status||'queued';const local=t.localUrl?`<a href="${esc(t.localUrl)}" target="_blank" class="muted">打开本地视频 ↗</a>`:'';const video=t.videoUrl?`<a href="${esc(t.videoUrl)}" target="_blank" class="muted">临时视频链接 ↗</a>`:'';return `<div class="task-row"><div><b>${esc(t.title||'Video task')}</b><div class="muted" style="font-size:10px">ID: ${esc(t.id)}</div></div><div><span class="state ${esc(state)}">${esc(state)}</span>${t.error?`<div style="color:#bb4545;font-size:10px;margin-top:3px">${esc(t.error).slice(0,150)}</div>`:''}</div><div class="muted">${new Date(t.createdAt).toLocaleString()}</div><div>${local} ${video}</div><div class="row">${!t.localUrl&&t.videoUrl?`<button class="secondary small" onclick="saveVideo('${t.id}')">下载</button>`:''}${!t.id.startsWith('local_failed_')?`<button class="ghost small" onclick="refreshTask('${t.id}')">查询</button>`:''}</div></div>`}).join('')}
+async function refreshTask(id){const t=tasks.find(x=>x.id===id);if(!t||!memory.seedanceKey){alert('请填写 API Key 后再查询。');return}try{const r=await fetch('/api/koko/query',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({api_key:memory.seedanceKey,task_id:id})});const j=await r.json();if(!r.ok||!j.ok)throw new Error(j.error||'Query failed');const data=j.response||{};t.status=data.status||data.data?.status||t.status;t.videoUrl=findField(data,['video_url'])||t.videoUrl;const err=data.failure_reason||data.error?.message||(typeof data.error==='string'?data.error:'');t.error=err?String(err):'';save();renderTasks();}catch(e){toast('查询失败：'+e.message)}}
+async function refreshAllTasks(){const list=tasks.filter(t=>!t.id.startsWith('local_failed_')&&!['succeeded','completed','failed','expired'].includes(t.status));for(const t of list){await refreshTask(t.id)}}
+async function saveVideo(id){const t=tasks.find(x=>x.id===id);if(!t?.videoUrl)return;try{const r=await fetch('/api/download',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:t.videoUrl,filename:(t.title||'seedance_video').replace(/[^A-Za-z0-9._-]+/g,'_')+'.mp4'})});const j=await r.json();if(!r.ok||!j.ok)throw new Error(j.error||'Download failed');t.localUrl=j.url;save();renderTasks();toast('视频已保存到本地 downloads 文件夹')}catch(e){alert('下载失败：'+e.message)}}
+function clearFinishedTasks(){if(!confirm('清理已完成、失败或过期的任务记录？'))return;tasks=tasks.filter(t=>!['succeeded','completed','failed','expired'].includes(t.status));save();renderTasks()}
+async function testDeepSeek(){const status=$('llmTestText');if(!memory.llmKey){status.textContent='请先填写 DeepSeek API Key';return}status.textContent='正在连接 DeepSeek…';try{const r=await fetch('/api/llm/generate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({endpoint:$('llmEndpoint').value.trim(),model:$('llmModel').value.trim(),api_key:memory.llmKey,instruction:'Return one JSON object only with keys: connected (true), message (short Chinese confirmation).'})});let j;try{j=await r.json()}catch(e){throw new Error('接口返回内容不是 JSON')}if(!r.ok||!j.ok)throw new Error(j.error||'连接失败');const model=j.model||j.response?.model||$('llmModel').value;status.textContent='连接成功 · '+model;status.style.color='#16845d'}catch(e){status.textContent='连接失败：'+e.message;status.style.color='#b42318'}}
+async function loadKokoModels(){if(!memory.seedanceKey){$('kokoInfoText').textContent='请先填写 KOKO API Key';return}try{const r=await fetch('/api/koko/models',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({api_key:memory.seedanceKey})});const j=await r.json();if(!r.ok||!j.ok)throw new Error(j.error||'读取模型失败');const models=j.response.models||j.response.data||[];const lines=models.filter(m=>String(m.id||'').includes('sd20')).map(m=>`${m.id}: ${m.price_cny!=null?'¥'+m.price_cny:(m.points+' 积分')} / 条`).join('；');$('kokoInfoText').textContent=lines||'已连接，接口已返回模型数据。';$('apiTestText').textContent='KOKO API 连接成功';$('apiTestText').style.color='#16845d'}catch(e){$('kokoInfoText').textContent='读取失败：'+e.message;$('apiTestText').textContent='KOKO API 连接失败'}}async function testKoko(){await loadKokoModels() }async function testServer(){try{const r=await fetch('/api/health');const j=await r.json();$('serverStatus').textContent=j.ok?'● 本地服务正常':'● 本地服务异常'}catch(e){$('serverStatus').textContent='● 本地服务未连接，请通过启动脚本打开工具'}}
+function exportProject(){const saved=JSON.parse(localStorage.getItem(STORE)||'{}');const data={app:'Seedance Prompt Studio',version:1,exportedAt:new Date().toISOString(),product:productData(),settings:saved.settings||{},prompts,tasks};downloadBlob('seedance_prompt_project.json',JSON.stringify(data,null,2),'application/json')}
+$('importProjectFile').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;try{const d=JSON.parse(await f.text());if(d.product)applyProduct(d.product);if(d.settings)for(const [k,v] of Object.entries(d.settings))if($(k))$(k).value=v;prompts=d.prompts||[];tasks=d.tasks||[];save();renderPrompts();renderTasks();toast('项目导入成功')}catch(err){alert('项目文件无法读取：'+err.message)}e.target.value=''})
+function resetProject(){if(!confirm('确定清空当前浏览器中的商品资料、提示词和任务记录？此操作不可撤销，请先导出备份。'))return;localStorage.removeItem(STORE);prompts=[];tasks=[];referenceImages=[];referenceVideos=[];renderMediaThumbs();document.querySelectorAll('#view-product input,#view-product textarea,#view-product select').forEach(x=>{if(x.tagName==='SELECT')x.selectedIndex=0;else x.value=''});renderPrompts();renderTasks();save()}
+$('seedanceKey').addEventListener('input',e=>memory.seedanceKey=e.target.value.trim());$('llmKey').addEventListener('input',e=>memory.llmKey=e.target.value.trim());
+testServer();restore();syncModelOptions();
+</script>
+</body>
+</html>

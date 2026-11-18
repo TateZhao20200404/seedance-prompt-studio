@@ -1,0 +1,8 @@
+* text=auto
+
+# macOS 启动脚本必须是 LF，否则双击无法运行
+*.command text eol=lf
+*.sh text eol=lf
+
+# Windows 批处理保持 CRLF
+*.bat text eol=crlf
