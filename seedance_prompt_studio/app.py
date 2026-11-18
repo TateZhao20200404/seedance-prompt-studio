@@ -469,6 +469,15 @@ class Handler(SimpleHTTPRequestHandler):
         return send_json(self, {"ok": True, "model": result.get("model", model), "response": result})
 
 
+def port_in_use(host, port):
+    probe_host = "127.0.0.1" if host == "0.0.0.0" else host
+    try:
+        with socket.create_connection((probe_host, port), timeout=0.5):
+            return True
+    except OSError:
+        return False
+
+
 def main():
     lan = lan_ipv4_addresses()
     print("\nSeedance Prompt Studio is running")
@@ -487,6 +496,11 @@ def main():
         print("  No LAN address detected - only this machine can connect.\n")
     elif len(lan) > 1:
         print("  Multiple addresses found; give colleagues the one on your normal network (check with ipconfig).\n")
+    if port_in_use(HOST, PORT):
+        print("  Port %d is already in use - server not started." % PORT)
+        print("  Close the program using it, or start with another port:")
+        print("    set SPS_PORT=9000   (Windows)   export SPS_PORT=9000   (macOS/Linux)\n")
+        return
     server = ThreadingHTTPServer((HOST, PORT), Handler)
     threading.Timer(1.0, lambda: webbrowser.open("http://127.0.0.1:%d" % PORT)).start()
     try:
