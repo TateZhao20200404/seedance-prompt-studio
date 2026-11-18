@@ -43,11 +43,13 @@ ACCESS_CODE, ACCESS_CODE_CREATED = load_access_code()
 
 
 def load_server_config():
-    """Server-side defaults so every LAN user can share one DeepSeek key."""
+    """Server-side defaults so every LAN user can share one key per provider."""
     cfg = {
         "deepseek_api_key": "",
         "deepseek_endpoint": "https://api.deepseek.com/chat/completions",
         "deepseek_model": "deepseek-flash",
+        "nonlinear_api_key": "",
+        "nonlinear_org_id": "",
     }
     path = ROOT / "server_config.json"
     if path.is_file():
@@ -61,7 +63,9 @@ def load_server_config():
             print("  server_config.json 读取失败：%s" % exc)
     for key, env in (("deepseek_api_key", "SPS_DEEPSEEK_KEY"),
                      ("deepseek_endpoint", "SPS_DEEPSEEK_ENDPOINT"),
-                     ("deepseek_model", "SPS_DEEPSEEK_MODEL")):
+                     ("deepseek_model", "SPS_DEEPSEEK_MODEL"),
+                     ("nonlinear_api_key", "SPS_NL_KEY"),
+                     ("nonlinear_org_id", "SPS_NL_ORG")):
         value = os.environ.get(env, "").strip()
         if value:
             cfg[key] = value
@@ -290,7 +294,7 @@ class Handler(SimpleHTTPRequestHandler):
         if self.path in ("/api/logout", "/api/koko/submit", "/api/koko/query", "/api/koko/models",
                          "/api/koko/balance", "/api/nl/models", "/api/nl/credits", "/api/nl/quote",
                          "/api/nl/quote/batch", "/api/nl/upload", "/api/nl/submit", "/api/nl/query",
-                         "/api/download", "/api/llm/generate", "/api/llm/config"):
+                         "/api/nl/config", "/api/download", "/api/llm/generate", "/api/llm/config"):
             if not self.require_auth():
                 return
         try:
@@ -320,6 +324,8 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.nl_submit(data)
             if self.path == "/api/nl/query":
                 return self.nl_query(data)
+            if self.path == "/api/nl/config":
+                return self.nl_config(data)
             if self.path == "/api/download":
                 return self.download_video(data)
             if self.path == "/api/llm/generate":
@@ -389,8 +395,11 @@ class Handler(SimpleHTTPRequestHandler):
             idempotency_key = "sps_" + secrets.token_hex(12)
         return self.api_request(KOKO_API, "KOKO API", method, path, api_key, payload, idempotency_key)
 
+    def nl_key(self, data):
+        return str(data.get("api_key") or "").strip() or SERVER_CONFIG["nonlinear_api_key"]
+
     def nl_org(self, data):
-        org = str(data.get("org_id") or "").strip()
+        org = str(data.get("org_id") or "").strip() or SERVER_CONFIG["nonlinear_org_id"]
         if org and not re.fullmatch(r"[A-Za-z0-9_-]{8,64}", org):
             raise ValueError("团队 ID 格式不正确。")
         return org
@@ -402,7 +411,7 @@ class Handler(SimpleHTTPRequestHandler):
                                 idempotency_key, raw_body, content_type, extra)
 
     def nl_get(self, data, path):
-        result = self.nl_request("GET", path, data.get("api_key", ""), org_id=self.nl_org(data))
+        result = self.nl_request("GET", path, self.nl_key(data), org_id=self.nl_org(data))
         return send_json(self, {"ok": True, "response": result})
 
     def koko_info(self, data, path):
@@ -490,14 +499,14 @@ class Handler(SimpleHTTPRequestHandler):
                 raise ValueError("批量报价至少需要一条模型参数。")
             if len(items) > 100:
                 raise ValueError("批量报价最多 100 条。")
-            result = self.nl_request("POST", path, data.get("api_key", ""), {"items": items}, org_id=org)
+            result = self.nl_request("POST", path, self.nl_key(data), {"items": items}, org_id=org)
         else:
             if not model_id:
                 raise ValueError("请先选择模型。")
             body = {"model_id": model_id}
             if isinstance(data.get("params"), dict):
                 body["params"] = data["params"]
-            result = self.nl_request("POST", path, data.get("api_key", ""), body, org_id=org)
+            result = self.nl_request("POST", path, self.nl_key(data), body, org_id=org)
         return send_json(self, {"ok": True, "response": result})
 
     def nl_upload(self, data):
@@ -520,7 +529,7 @@ class Handler(SimpleHTTPRequestHandler):
                 "Content-Type: %s\r\n\r\n" % (boundary, filename, mime)).encode("utf-8")
         tail = ("\r\n--%s--\r\n" % boundary).encode("utf-8")
         result = self.nl_request(
-            "POST", "/uploads", data.get("api_key", ""),
+            "POST", "/uploads", self.nl_key(data),
             raw_body=head + raw + tail,
             content_type="multipart/form-data; boundary=" + boundary,
             idempotency_key=None, org_id=self.nl_org(data))
@@ -557,7 +566,7 @@ class Handler(SimpleHTTPRequestHandler):
         if params:
             body["params"] = params
         idem = "sps" + secrets.token_hex(14)
-        result = self.nl_request("POST", "/generations", data.get("api_key", ""), body,
+        result = self.nl_request("POST", "/generations", self.nl_key(data), body,
                                  idempotency_key=idem, org_id=org)
         return send_json(self, {"ok": True, "response": result,
                                 "request": {"model_id": model_id, "params": params, "org_id": org}})
@@ -566,7 +575,7 @@ class Handler(SimpleHTTPRequestHandler):
         task_id = str(data.get("task_id") or "").strip()
         if not task_id or not re.fullmatch(r"[A-Za-z0-9._:-]{3,200}", task_id):
             raise ValueError("任务 ID 无效。")
-        result = self.nl_request("GET", "/generations/" + task_id, data.get("api_key", ""),
+        result = self.nl_request("GET", "/generations/" + task_id, self.nl_key(data),
                                  org_id=self.nl_org(data))
         return send_json(self, {"ok": True, "response": result})
 
@@ -641,6 +650,13 @@ class Handler(SimpleHTTPRequestHandler):
             raise RuntimeError("Could not reach LLM endpoint: %s" % e.reason)
         return send_json(self, {"ok": True, "model": result.get("model", model), "response": result})
 
+    def nl_config(self, data):
+        return send_json(self, {
+            "ok": True,
+            "server_key": bool(SERVER_CONFIG["nonlinear_api_key"]),
+            "org_id": SERVER_CONFIG["nonlinear_org_id"],
+        })
+
     def llm_config(self, data):
         return send_json(self, {
             "ok": True,
@@ -673,6 +689,11 @@ def main():
         print("  Unified DeepSeek key: configured (server_config.json / SPS_DEEPSEEK_KEY)")
     else:
         print("  Unified DeepSeek key: not configured (each user may enter their own)")
+    if SERVER_CONFIG["nonlinear_api_key"]:
+        org = SERVER_CONFIG["nonlinear_org_id"]
+        print("  Unified NonLinear key: configured%s" % (" (org pool %s)" % org if org else ""))
+    else:
+        print("  Unified NonLinear key: not configured (each user may enter their own)")
     if ACCESS_CODE_CREATED:
         print("  (new password saved to access_code.txt next to app.py)")
     print("  Change it via SPS_PASSWORD env var or by editing access_code.txt, then restart.")

@@ -1,5 +1,7 @@
-{
+﻿{
   "deepseek_api_key": "",
   "deepseek_endpoint": "https://api.deepseek.com/chat/completions",
-  "deepseek_model": "deepseek-flash"
+  "deepseek_model": "deepseek-flash",
+  "nonlinear_api_key": "",
+  "nonlinear_org_id": ""
 }

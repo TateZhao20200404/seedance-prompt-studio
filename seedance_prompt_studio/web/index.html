@@ -131,8 +131,8 @@ button,input,textarea,select{font:inherit}button{cursor:pointer;border:0;border-
         <div class="panel">
           <div class="panel-head"><div><h3>NonLinear / 备用服务商</h3><p>nonlinear.diy 的生成接口，按秒计费（credits），提交时冻结、成功才扣、失败退款。</p></div><span class="pill">NONLINEAR API</span></div>
           <div class="grid2">
-            <div class="field full"><label>NonLinear API Key</label><input type="password" id="nlKey" autocomplete="off" placeholder="粘贴 NonLinear API Key（nl_live_...）" /><small>与 KOKO Key 互相独立，只保留在当前页面内存中。参考素材上传需要 Key 具备 library 权限。</small></div>
-            <div class="field"><label>团队积分池 ID（可选）</label><input id="nlOrg" autocomplete="off" placeholder="填写后报价与生成都从团队池扣 credits" /><small>在 nonlinear.diy/orgs/… 地址里取最后一段 UUID；必须是该团队的成员。</small></div>
+            <div class="field full"><label>NonLinear API Key</label><input type="password" id="nlKey" autocomplete="off" placeholder="留空则使用服务器统一 Key" /><small id="nlKeyHint">服务器未配置统一 NonLinear Key 时需要填写；参考素材上传要求 Key 具备 library 权限。</small></div>
+            <div class="field"><label>团队积分池 ID（可选）</label><input id="nlOrg" autocomplete="off" placeholder="留空则使用服务器配置的团队池" /><small id="nlOrgHint">在 nonlinear.diy/orgs/… 地址里取最后一段 UUID；服务器已统一配置时无需填写。</small></div>
             <div class="field"><label>账号余额</label><div class="row"><span class="muted" id="nlCreditText">尚未查询</span><button class="ghost small" onclick="loadNlCredits()">查询余额</button></div></div>
           </div>
           <div class="notice" style="margin-top:14px">NonLinear 按秒计费：单价（credits/秒）× 时长 = 本次冻结额度，任务成功才扣款，失败自动退回。填写团队池 ID 后，报价余额、冻结与扣款都走团队积分池。</div>
@@ -160,7 +160,8 @@ button,input,textarea,select{font:inherit}button{cursor:pointer;border:0;border-
 <script>
 const STORE='seedancePromptStudio_v1';
 let prompts=[]; let tasks=[]; let referenceImages=[]; let referenceVideos=[]; let selectedAngle='all';
-let memory={seedanceKey:'',llmKey:'',nlKey:'',nlOrg:''}; let serverLlm=false;
+let memory={seedanceKey:'',llmKey:'',nlKey:'',nlOrg:''}; let serverLlm=false; let serverNl=false; let serverNlOrg='';
+function nlKey(){return memory.nlKey||''}function nlOrg(){return memory.nlOrg||''}function effectiveOrg(){return memory.nlOrg||serverNlOrg||''}
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function productData(){return {name:$('productName').value.trim(),category:$('category').value,prompt:$('productPrompt').value.trim()}}
@@ -267,20 +268,24 @@ function updateCapabilityHint(){
 function updateProviderUi(){
  const nl=provider()==='nonlinear';
  $('providerPill').textContent=nl?'NONLINEAR API':'KOKO OPENAPI';
- $('quoteText').textContent=nl?'点击「报价」查看本次要冻结的 credits。':'KOKO 按条扣积分，没有报价接口；价格见「接口设置 → 刷新模型价格」。';
  updateCapabilityHint();
+}
+function resetQuoteText(){
+ const nl=provider()==='nonlinear';
+ $('quoteText').textContent=nl?'点击「报价」查看本次要冻结的 credits。':'KOKO 按条扣积分，没有报价接口；价格见「接口设置 → 刷新模型价格」。';
 }
 async function loadNlModels(force){
  if(provider()!=='nonlinear'&&!force)return;
- if(!memory.nlKey){nlModels=[];nlLoadedWith='';rebuildModelSelect();syncModelOptions();return}
- if(nlModels.length&&nlLoadedWith===memory.nlKey&&!force)return;
+ if(!memory.nlKey&&!serverNl){nlModels=[];nlLoadedWith='';rebuildModelSelect();syncModelOptions();return}
+ const cacheKey=memory.nlKey||('server:'+serverNl);
+ if(nlModels.length&&nlLoadedWith===cacheKey&&!force)return;
  try{
-  const r=await api('/api/nl/models',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({api_key:memory.nlKey})});
+  const r=await api('/api/nl/models',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({api_key:nlKey()})});
   const j=await r.json();
   if(!r.ok||!j.ok)throw new Error(j.error||'加载模型失败');
   const items=(j.response&&j.response.items)||[];
   nlModels=items.filter(m=>m.kind==='video'&&m.available).sort((a,b)=>a.credits_per_unit-b.credits_per_unit);
-  nlLoadedWith=memory.nlKey;
+  nlLoadedWith=cacheKey;
  }catch(e){
   nlModels=[];nlLoadedWith='';
   toast('NonLinear 模型加载失败：'+e.message);
@@ -288,7 +293,7 @@ async function loadNlModels(force){
  rebuildModelSelect();syncModelOptions();updateProviderUi();
 }
 $('videoProvider').addEventListener('change',async()=>{
- quoteSeq++;
+ resetQuoteText();
  if(provider()==='nonlinear')await loadNlModels();
  rebuildModelSelect();
  syncModelOptions();updateProviderUi();save();
@@ -431,7 +436,7 @@ async function submitSelected(btn){
 async function submitNonLinear(btn){
  const chosen=prompts.filter(p=>p.selected);
  if(!chosen.length){alert('请先到“创意与提示词”选择要提交的视频提示词。');goView('prompts');return}
- if(!memory.nlKey){alert('请先到“接口设置”填写 NonLinear API Key。');goView('settings');return}
+ if(!memory.nlKey&&!serverNl){alert('请先到“接口设置”填写 NonLinear API Key，或让管理员配置统一 Key。');goView('settings');return}
  const model=$('seedanceModel').value;
  if(!model){alert('还没有加载 NonLinear 模型。请先在「接口设置」填入 Key 查询余额，再回来选择模型。');goView('settings');return}
  if(mediaTooLarge()){alert(`参考素材总量过大（上限约 ${MEDIA_TOTAL_MB} MB），请压缩或减少素材后重试。`);goView('product');return}
@@ -442,7 +447,7 @@ async function submitNonLinear(btn){
  if(btn){btn.disabled=true;btn.textContent='正在上传参考素材…'}
  for(const m of assets){
   try{
-   const r=await api('/api/nl/upload',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({api_key:memory.nlKey,org_id:memory.nlOrg,filename:m.name,data_url:m.data_url})});
+   const r=await api('/api/nl/upload',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({api_key:nlKey(),org_id:nlOrg(),filename:m.name,data_url:m.data_url})});
    const j=await r.json();
    if(!r.ok||!j.ok)throw new Error(j.error||'素材上传失败');
    assetIds.push(j.asset_id);
@@ -452,7 +457,7 @@ async function submitNonLinear(btn){
    return;
   }
  }
- if(!confirm(`即将通过 NonLinear 提交 ${chosen.length} 个视频任务（模型 ${model}，参考素材 ${assetIds.length} 个，计费：${memory.nlOrg?'团队积分池':'个人余额'}）。credits 会在提交时冻结、成功才扣款，是否继续？`)){
+ if(!confirm(`即将通过 NonLinear 提交 ${chosen.length} 个视频任务（模型 ${model}，参考素材 ${assetIds.length} 个，计费：${effectiveOrg()?'团队积分池':'个人余额'}）。credits 会在提交时冻结、成功才扣款，是否继续？`)){
   if(btn){btn.disabled=false;btn.textContent='▶ 批量提交选中提示词'}
   return;
  }
@@ -463,7 +468,7 @@ async function submitNonLinear(btn){
  for(let i=0;i<chosen.length;i++){
   const p=chosen[i];
   try{
-   const res=await api('/api/nl/submit',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({api_key:memory.nlKey,org_id:memory.nlOrg,model_id:model,prompt:p.prompt,params})});
+   const res=await api('/api/nl/submit',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({api_key:nlKey(),org_id:nlOrg(),model_id:model,prompt:p.prompt,params})});
    const j=await res.json();
    if(!res.ok||!j.ok)throw new Error(j.error||'Submit failed');
    const id=j.response&&j.response.id;
@@ -482,15 +487,15 @@ async function submitNonLinear(btn){
 }
 function findField(obj,keys,depth=0){if(!obj||typeof obj!=='object'||depth>5)return '';for(const k of keys){if(typeof obj[k]==='string'&&obj[k].startsWith('http'))return obj[k]}for(const v of Object.values(obj)){const x=findField(v,keys,depth+1);if(x)return x}return ''}
 function renderTasks(){const root=$('taskList');if(!tasks.length){root.innerHTML='<div class="empty"><b>暂无生成任务</b>提交提示词后，任务会显示在这里。</div>';return}root.innerHTML=tasks.map(t=>{const state=t.status||'queued';const local=t.localUrl?`<a href="${esc(t.localUrl)}" target="_blank" class="muted">打开本地视频 ↗</a>`:'';const video=t.videoUrl?`<a href="${esc(absMediaUrl(t.videoUrl))}" target="_blank" class="muted">临时视频链接 ↗</a>`:'';const prov=t.provider==='nonlinear'?'NL':'KOKO';return `<div class="task-row"><div><b>${esc(t.title||'Video task')}</b><div class="muted" style="font-size:10px">${prov} · ID: ${esc(t.id)}</div></div><div><span class="state ${esc(state)}">${esc(state)}</span>${t.error?`<div style="color:#bb4545;font-size:10px;margin-top:3px">${esc(t.error).slice(0,150)}</div>`:''}</div><div class="muted">${new Date(t.createdAt).toLocaleString()}</div><div>${local} ${video}</div><div class="row">${!t.localUrl&&t.videoUrl?`<button class="secondary small" onclick="saveVideo('${t.id}')">下载</button>`:''}${!t.id.startsWith('local_failed_')?`<button class="ghost small" onclick="refreshTask('${t.id}')">查询</button>`:''}</div></div>`}).join('')}
-async function refreshTask(id){const t=tasks.find(x=>x.id===id);const nl=t&&t.provider==='nonlinear';const key=nl?memory.nlKey:memory.seedanceKey;if(!t||!key){alert(nl?'请先填写 NonLinear API Key 后再查询。':'请先填写 KOKO API Key 后再查询。');return}try{const r=nl?await api('/api/nl/query',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({api_key:key,org_id:memory.nlOrg,task_id:id})}):await api('/api/koko/query',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({api_key:key,task_id:id})});const j=await r.json();if(!r.ok||!j.ok)throw new Error(j.error||'Query failed');const data=j.response||{};if(nl){t.status=data.status||t.status;const list=data.assets||[];const asset=list.find(a=>a.kind==='video')||list[0];if(asset&&asset.url)t.videoUrl=absMediaUrl(asset.url);t.error=data.error?String(data.error):''}else{t.status=data.status||data.data?.status||t.status;t.videoUrl=findField(data,['video_url'])||t.videoUrl;const err=data.failure_reason||data.error?.message||(typeof data.error==='string'?data.error:'');t.error=err?String(err):''}save();renderTasks();}catch(e){toast('查询失败：'+e.message)}}
+async function refreshTask(id){const t=tasks.find(x=>x.id===id);const nl=t&&t.provider==='nonlinear';const key=nl?nlKey():memory.seedanceKey;if(!t||(!key&&!(nl&&serverNl))){alert(nl?'请先填写 NonLinear API Key 后再查询。':'请先填写 KOKO API Key 后再查询。');return}try{const r=nl?await api('/api/nl/query',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({api_key:key,org_id:memory.nlOrg,task_id:id})}):await api('/api/koko/query',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({api_key:key,task_id:id})});const j=await r.json();if(!r.ok||!j.ok)throw new Error(j.error||'Query failed');const data=j.response||{};if(nl){t.status=data.status||t.status;const list=data.assets||[];const asset=list.find(a=>a.kind==='video')||list[0];if(asset&&asset.url)t.videoUrl=absMediaUrl(asset.url);t.error=data.error?String(data.error):''}else{t.status=data.status||data.data?.status||t.status;t.videoUrl=findField(data,['video_url'])||t.videoUrl;const err=data.failure_reason||data.error?.message||(typeof data.error==='string'?data.error:'');t.error=err?String(err):''}save();renderTasks();}catch(e){toast('查询失败：'+e.message)}}
 async function refreshAllTasks(){const done=['succeeded','completed','failed','expired','canceled','cancelled','blocked'];const list=tasks.filter(t=>!t.id.startsWith('local_failed_')&&!done.includes(t.status));for(const t of list){await refreshTask(t.id)}}
 async function saveVideo(id){const t=tasks.find(x=>x.id===id);if(!t?.videoUrl)return;try{const r=await api('/api/download',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:absMediaUrl(t.videoUrl),filename:(t.title||'seedance_video').replace(/[^A-Za-z0-9._-]+/g,'_')+'.mp4'})});const j=await r.json();if(!r.ok||!j.ok)throw new Error(j.error||'Download failed');t.localUrl=j.url;save();renderTasks();toast('视频已保存到本地 downloads 文件夹')}catch(e){alert('下载失败：'+e.message)}}
 function clearFinishedTasks(){if(!confirm('清理已完成、失败或过期的任务记录？'))return;const done=['succeeded','completed','failed','expired','canceled','cancelled','blocked'];tasks=tasks.filter(t=>!done.includes(t.status));save();renderTasks()}
 async function testDeepSeek(){const status=$('llmTestText');if(!memory.llmKey&&!serverLlm){status.textContent='请先填写 DeepSeek API Key，或让管理员配置统一 Key';return}status.textContent='正在连接 DeepSeek…';try{const r=await api('/api/llm/generate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({endpoint:$('llmEndpoint').value.trim(),model:$('llmModel').value.trim(),api_key:memory.llmKey,instruction:'Return one JSON object only with keys: connected (true), message (short Chinese confirmation).'})});let j;try{j=await r.json()}catch(e){throw new Error('接口返回内容不是 JSON')}if(!r.ok||!j.ok)throw new Error(j.error||'连接失败');const model=j.model||j.response?.model||$('llmModel').value;status.textContent='连接成功 · '+model;status.style.color='#16845d'}catch(e){status.textContent='连接失败：'+e.message;status.style.color='#b42318'}}
-async function loadKokoModels(){if(!memory.seedanceKey){$('kokoInfoText').textContent='请先填写 KOKO API Key';return}try{const r=await api('/api/koko/models',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({api_key:memory.seedanceKey})});const j=await r.json();if(!r.ok||!j.ok)throw new Error(j.error||'读取模型失败');const models=j.response.models||j.response.data||[];const lines=models.filter(m=>String(m.id||'').includes('sd20')).map(m=>`${m.id}: ${m.price_cny!=null?'¥'+m.price_cny:(m.points+' 积分')} / 条`).join('；');$('kokoInfoText').textContent=lines||'已连接，接口已返回模型数据。';$('apiTestText').textContent='KOKO API 连接成功';$('apiTestText').style.color='#16845d'}catch(e){$('kokoInfoText').textContent='读取失败：'+e.message;$('apiTestText').textContent='KOKO API 连接失败'}}async function testKoko(){await loadKokoModels() }async function testServer(){try{const r=await fetch('/api/health');const j=await r.json();$('serverStatus').textContent=j.ok?'● 本地服务正常':'● 本地服务异常';if(j.authed===false)showLoginGate();else{hideLoginGate();loadLlmConfig()}}catch(e){$('serverStatus').textContent='● 本地服务未连接，请通过启动脚本打开工具'}}
+async function loadKokoModels(){if(!memory.seedanceKey){$('kokoInfoText').textContent='请先填写 KOKO API Key';return}try{const r=await api('/api/koko/models',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({api_key:memory.seedanceKey})});const j=await r.json();if(!r.ok||!j.ok)throw new Error(j.error||'读取模型失败');const models=j.response.models||j.response.data||[];const lines=models.filter(m=>String(m.id||'').includes('sd20')).map(m=>`${m.id}: ${m.price_cny!=null?'¥'+m.price_cny:(m.points+' 积分')} / 条`).join('；');$('kokoInfoText').textContent=lines||'已连接，接口已返回模型数据。';$('apiTestText').textContent='KOKO API 连接成功';$('apiTestText').style.color='#16845d'}catch(e){$('kokoInfoText').textContent='读取失败：'+e.message;$('apiTestText').textContent='KOKO API 连接失败'}}async function testKoko(){await loadKokoModels() }async function testServer(){try{const r=await fetch('/api/health');const j=await r.json();$('serverStatus').textContent=j.ok?'● 本地服务正常':'● 本地服务异常';if(j.authed===false)showLoginGate();else{hideLoginGate();loadLlmConfig();loadNlConfig()}}catch(e){$('serverStatus').textContent='● 本地服务未连接，请通过启动脚本打开工具'}}
 function showLoginGate(){$('loginGate').classList.remove('hidden');setTimeout(()=>$('loginPassword').focus(),50)}
 function hideLoginGate(){$('loginGate').classList.add('hidden')}
-async function doLogin(){const pwd=$('loginPassword').value.trim();if(!pwd){$('loginMsg').textContent='请输入访问密码。';return}const btn=$('loginBtn');btn.disabled=true;$('loginMsg').textContent='正在验证…';try{const r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:pwd})});const j=await r.json();if(!r.ok||!j.ok)throw new Error(j.error||'密码不正确');$('loginPassword').value='';$('loginMsg').textContent='';hideLoginGate();$('serverStatus').textContent='● 本地服务正常';restore();loadLlmConfig()}catch(e){$('loginMsg').textContent=e.message}finally{btn.disabled=false}}
+async function doLogin(){const pwd=$('loginPassword').value.trim();if(!pwd){$('loginMsg').textContent='请输入访问密码。';return}const btn=$('loginBtn');btn.disabled=true;$('loginMsg').textContent='正在验证…';try{const r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:pwd})});const j=await r.json();if(!r.ok||!j.ok)throw new Error(j.error||'密码不正确');$('loginPassword').value='';$('loginMsg').textContent='';hideLoginGate();$('serverStatus').textContent='● 本地服务正常';restore();loadLlmConfig();loadNlConfig()}catch(e){$('loginMsg').textContent=e.message}finally{btn.disabled=false}}
 async function loadLlmConfig(){
  try{
   const r=await api('/api/llm/config',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
@@ -502,50 +507,65 @@ async function loadLlmConfig(){
   updateLlmUi();
  }catch(e){}
 }
+async function loadNlConfig(){
+ try{
+  const r=await api('/api/nl/config',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+  const j=await r.json();
+  if(!j.ok)return;
+  serverNl=!!j.server_key;
+  serverNlOrg=j.org_id||'';
+  updateNlUi();
+ }catch(e){}
+}
+function updateNlUi(){
+ $('nlKeyHint').textContent=serverNl?'服务器已配置统一 NonLinear Key，可留空；填写个人 Key 会优先使用。':'服务器未配置统一 NonLinear Key，需要填写自己的 Key（或让管理员配置 server_config.json）。';
+ $('nlOrgHint').textContent=serverNlOrg?'服务器已配置团队积分池（'+serverNlOrg.slice(0,8)+'…），留空即使用它；填写其他团队 ID 会覆盖。':'在 nonlinear.diy/orgs/… 地址里取最后一段 UUID；留空则按个人余额计费。';
+}
 function updateLlmUi(){
  $('llmKeyHint').textContent=serverLlm?'服务器已配置统一 DeepSeek Key，可留空；填写个人 Key 会优先使用。':'服务器未配置统一 Key，需要填写自己的 Key（或让管理员配置 server_config.json）。';
  if(!$('llmTestText').textContent||$('llmTestText').textContent==='等待配置')$('llmTestText').textContent=serverLlm?'将使用服务器统一 Key':'等待配置';
 }
 async function logout(){try{await fetch('/api/logout',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});}catch(e){}memory.seedanceKey='';memory.llmKey='';showLoginGate()}
 async function api(url,opts){const r=await fetch(url,opts);if(r.status===401){showLoginGate();throw new Error('登录已过期，请重新输入访问密码。')}return r}
-let quoteTimer=null; let quoteSeq=0;
-function scheduleQuote(){clearTimeout(quoteTimer);quoteTimer=setTimeout(()=>{if(provider()==='nonlinear'&&memory.nlKey)quoteNow(true)},500)}
+let quoteTimer=null;
+function scheduleQuote(){clearTimeout(quoteTimer);quoteTimer=setTimeout(()=>{if(provider()==='nonlinear'&&(memory.nlKey||serverNl))quoteNow(true)},500)}
 function nlParams(){const p={duration_s:+$('submitDuration').value,aspect_ratio:$('submitRatio').value,count:1};const r=$('resolution').value;if(r)p.resolution=r;return p}
+function quoteSignature(model){return JSON.stringify({model,params:nlParams(),org:effectiveOrg()})}
 async function quoteNow(silent){
  const out=$('quoteText');
  if(provider()!=='nonlinear'){out.textContent='KOKO 按条扣积分，没有报价接口；价格见「接口设置 → 刷新模型价格」。';return null}
- if(!memory.nlKey){out.textContent='请先在「接口设置」填写 NonLinear API Key。';return null}
+ if(!memory.nlKey&&!serverNl){out.textContent='请先在「接口设置」填写 NonLinear API Key，或让管理员配置统一 Key。';return null}
  const model=$('seedanceModel').value;
  if(!model){out.textContent='请先选择模型。';return null}
- const seq=++quoteSeq;
+ const sig=quoteSignature(model);
  if(!silent)out.textContent='正在报价…';
  try{
-  const r=await api('/api/nl/quote',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({api_key:memory.nlKey,org_id:memory.nlOrg,model_id:model,params:nlParams()})});
+  const r=await api('/api/nl/quote',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({api_key:nlKey(),org_id:nlOrg(),model_id:model,params:nlParams()})});
   const j=await r.json();
   if(!r.ok||!j.ok)throw new Error(j.error||'报价失败');
   const q=j.response||{};
-  if(seq!==quoteSeq||provider()!=='nonlinear'||$('seedanceModel').value!==model)return q;
+  if(provider()!=='nonlinear'||quoteSignature($('seedanceModel').value)!==sig)return q;
   const n=Math.max(1,prompts.filter(p=>p.selected).length);
-  const pool=memory.nlOrg?'团队池余额':'余额';
+  const pool=effectiveOrg()?'团队池余额':'余额';
   out.textContent=`单价 ${q.credits} credits · ${pool} ${q.balance}（${q.affordable?'够支付一条':'不足以支付一条'}）· 预计 ${Math.round((q.eta_ms||0)/1000)} 秒；按 ${n} 条提交约 ${(q.credits||0)*n} credits`;
   return q;
- }catch(e){if(seq===quoteSeq)out.textContent='报价失败：'+e.message;return null}
+ }catch(e){if(provider()==='nonlinear'&&quoteSignature($('seedanceModel').value)===sig)out.textContent='报价失败：'+e.message;return null}
 }
 async function loadNlCredits(){
  const out=$('nlCreditText');
- if(!memory.nlKey){out.textContent='请先填写 NonLinear API Key';return}
+ if(!memory.nlKey&&!serverNl){out.textContent='请先填写 NonLinear API Key，或让管理员配置统一 Key';return}
  out.textContent='正在查询…';
  try{
-  const r=await api('/api/nl/credits',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({api_key:memory.nlKey})});
+  const r=await api('/api/nl/credits',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({api_key:nlKey()})});
   const j=await r.json();
   if(!r.ok||!j.ok)throw new Error(j.error||'查询失败');
   const d=j.response||{};
   let text=`个人可用 ${d.balance} credits（冻结中 ${d.held||0}）`;
-  if(memory.nlOrg){
+  if(effectiveOrg()){
    // 团队池余额只有报价接口会返回，用一个最便宜的视频模型探测
    try{
     const probe=(nlModels[0]&&nlModels[0].id)||'wan30-720p';
-    const qr=await api('/api/nl/quote',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({api_key:memory.nlKey,org_id:memory.nlOrg,model_id:probe,params:{duration_s:Math.min(5,30)}})});
+    const qr=await api('/api/nl/quote',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({api_key:nlKey(),org_id:nlOrg(),model_id:probe,params:{duration_s:Math.min(5,30)}})});
     const qj=await qr.json();
     if(qr.ok&&qj.ok&&qj.response&&typeof qj.response.balance==='number')text+=` · 团队池 ${qj.response.balance} credits`;
    }catch(err){text+=' · 团队池余额读取失败'}
@@ -560,9 +580,9 @@ function exportProject(){const saved=JSON.parse(localStorage.getItem(STORE)||'{}
 $('importProjectFile').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;try{const d=JSON.parse(await f.text());if(d.product)applyProduct(d.product);if(d.settings)for(const [k,v] of Object.entries(d.settings))if($(k))$(k).value=v;prompts=d.prompts||[];tasks=d.tasks||[];save();renderPrompts();renderTasks();toast('项目导入成功')}catch(err){alert('项目文件无法读取：'+err.message)}e.target.value=''})
 function resetProject(){if(!confirm('确定清空当前浏览器中的商品资料、提示词和任务记录？此操作不可撤销，请先导出备份。'))return;localStorage.removeItem(STORE);prompts=[];tasks=[];referenceImages=[];referenceVideos=[];renderMediaThumbs();document.querySelectorAll('#view-product input,#view-product textarea,#view-product select').forEach(x=>{if(x.tagName==='SELECT')x.selectedIndex=0;else x.value=''});renderPrompts();renderTasks();save()}
 $('seedanceKey').addEventListener('input',e=>memory.seedanceKey=e.target.value.trim());$('llmKey').addEventListener('input',e=>memory.llmKey=e.target.value.trim());$('nlKey').addEventListener('input',e=>{memory.nlKey=e.target.value.trim();nlModels=[];nlLoadedWith=''});
-$('nlOrg').addEventListener('input',e=>{memory.nlOrg=e.target.value.trim();quoteSeq++;scheduleQuote();});
+$('nlOrg').addEventListener('input',e=>{memory.nlOrg=e.target.value.trim();scheduleQuote();});
 testServer();restore();rebuildModelSelect();syncModelOptions();updateProviderUi();
-if(provider()==='nonlinear'&&memory.nlKey)loadNlModels(true);
+if(provider()==='nonlinear'&&(memory.nlKey||serverNl))loadNlModels(true);
 </script>
 </body>
 </html>
