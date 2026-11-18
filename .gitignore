@@ -1,0 +1,13 @@
+# Python
+__pycache__/
+*.py[cod]
+
+# 本地生成的成片与临时文件
+seedance_prompt_studio/downloads/*
+!seedance_prompt_studio/downloads/.keep
+
+# 系统与编辑器
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
