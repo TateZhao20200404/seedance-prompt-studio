@@ -319,7 +319,7 @@ class Handler(SimpleHTTPRequestHandler):
                          cookie=f"{SESSION_COOKIE}={token}; Path=/; Max-Age={SESSION_TTL}; HttpOnly; SameSite=Lax")
 
     def api_request(self, base, label, method, path, api_key, payload=None,
-                    idempotency_key=None, raw_body=None, content_type=None):
+                    idempotency_key=None, raw_body=None, content_type=None, extra_headers=None):
         if not api_key or len(api_key.strip()) < 12:
             raise ValueError("请填写有效的 API Key。")
         url = base + path
@@ -332,6 +332,8 @@ class Handler(SimpleHTTPRequestHandler):
             headers["Content-Type"] = content_type or "application/json"
         if idempotency_key:
             headers["Idempotency-Key"] = idempotency_key
+        for key, value in (extra_headers or {}).items():
+            headers[key] = value
         req = Request(url, data=body, method=method, headers=headers)
         try:
             with urlopen(req, timeout=180) as resp:
@@ -356,13 +358,20 @@ class Handler(SimpleHTTPRequestHandler):
             idempotency_key = "sps_" + secrets.token_hex(12)
         return self.api_request(KOKO_API, "KOKO API", method, path, api_key, payload, idempotency_key)
 
+    def nl_org(self, data):
+        org = str(data.get("org_id") or "").strip()
+        if org and not re.fullmatch(r"[A-Za-z0-9_-]{8,64}", org):
+            raise ValueError("团队 ID 格式不正确。")
+        return org
+
     def nl_request(self, method, path, api_key, payload=None, idempotency_key=None,
-                   raw_body=None, content_type=None):
+                   raw_body=None, content_type=None, org_id=""):
+        extra = {"X-Nonlinear-Org": org_id} if org_id else None
         return self.api_request(NL_API, "NonLinear API", method, path, api_key, payload,
-                                idempotency_key, raw_body, content_type)
+                                idempotency_key, raw_body, content_type, extra)
 
     def nl_get(self, data, path):
-        result = self.nl_request("GET", path, data.get("api_key", ""))
+        result = self.nl_request("GET", path, data.get("api_key", ""), org_id=self.nl_org(data))
         return send_json(self, {"ok": True, "response": result})
 
     def koko_info(self, data, path):
@@ -443,20 +452,21 @@ class Handler(SimpleHTTPRequestHandler):
 
     def nl_quote(self, data, path):
         model_id = str(data.get("model_id") or "").strip()
+        org = self.nl_org(data)
         if path == "/quote/batch":
             items = data.get("items") or []
             if not isinstance(items, list) or not items:
                 raise ValueError("批量报价至少需要一条模型参数。")
             if len(items) > 100:
                 raise ValueError("批量报价最多 100 条。")
-            result = self.nl_request("POST", path, data.get("api_key", ""), {"items": items})
+            result = self.nl_request("POST", path, data.get("api_key", ""), {"items": items}, org_id=org)
         else:
             if not model_id:
                 raise ValueError("请先选择模型。")
             body = {"model_id": model_id}
             if isinstance(data.get("params"), dict):
                 body["params"] = data["params"]
-            result = self.nl_request("POST", path, data.get("api_key", ""), body)
+            result = self.nl_request("POST", path, data.get("api_key", ""), body, org_id=org)
         return send_json(self, {"ok": True, "response": result})
 
     def nl_upload(self, data):
@@ -482,7 +492,7 @@ class Handler(SimpleHTTPRequestHandler):
             "POST", "/uploads", data.get("api_key", ""),
             raw_body=head + raw + tail,
             content_type="multipart/form-data; boundary=" + boundary,
-            idempotency_key=None)
+            idempotency_key=None, org_id=self.nl_org(data))
         asset_id = result.get("id") if isinstance(result, dict) else ""
         if not asset_id:
             raise RuntimeError("NonLinear 上传没有返回素材 ID。")
@@ -507,6 +517,9 @@ class Handler(SimpleHTTPRequestHandler):
         if assets:
             params["reference_asset_ids"] = assets[:9]
         body = {"model_id": model_id, "prompt": prompt}
+        org = self.nl_org(data)
+        if org:
+            body["org_id"] = org
         negative = str(data.get("negative_prompt") or "").strip()
         if negative:
             body["negative_prompt"] = negative
@@ -514,15 +527,16 @@ class Handler(SimpleHTTPRequestHandler):
             body["params"] = params
         idem = "sps" + secrets.token_hex(14)
         result = self.nl_request("POST", "/generations", data.get("api_key", ""), body,
-                                 idempotency_key=idem)
+                                 idempotency_key=idem, org_id=org)
         return send_json(self, {"ok": True, "response": result,
-                                "request": {"model_id": model_id, "params": params}})
+                                "request": {"model_id": model_id, "params": params, "org_id": org}})
 
     def nl_query(self, data):
         task_id = str(data.get("task_id") or "").strip()
         if not task_id or not re.fullmatch(r"[A-Za-z0-9._:-]{3,200}", task_id):
             raise ValueError("任务 ID 无效。")
-        result = self.nl_request("GET", "/generations/" + task_id, data.get("api_key", ""))
+        result = self.nl_request("GET", "/generations/" + task_id, data.get("api_key", ""),
+                                 org_id=self.nl_org(data))
         return send_json(self, {"ok": True, "response": result})
 
     def koko_query(self, data):
