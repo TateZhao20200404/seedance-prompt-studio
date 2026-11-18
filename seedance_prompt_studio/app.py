@@ -42,6 +42,35 @@ def load_access_code():
 ACCESS_CODE, ACCESS_CODE_CREATED = load_access_code()
 
 
+def load_server_config():
+    """Server-side defaults so every LAN user can share one DeepSeek key."""
+    cfg = {
+        "deepseek_api_key": "",
+        "deepseek_endpoint": "https://api.deepseek.com/chat/completions",
+        "deepseek_model": "deepseek-flash",
+    }
+    path = ROOT / "server_config.json"
+    if path.is_file():
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                for key in cfg:
+                    if isinstance(data.get(key), str):
+                        cfg[key] = data[key].strip()
+        except Exception as exc:
+            print("  server_config.json 读取失败：%s" % exc)
+    for key, env in (("deepseek_api_key", "SPS_DEEPSEEK_KEY"),
+                     ("deepseek_endpoint", "SPS_DEEPSEEK_ENDPOINT"),
+                     ("deepseek_model", "SPS_DEEPSEEK_MODEL")):
+        value = os.environ.get(env, "").strip()
+        if value:
+            cfg[key] = value
+    return cfg
+
+
+SERVER_CONFIG = load_server_config()
+
+
 def lan_ipv4_addresses():
     """Best-effort list of this machine's IPv4 addresses, real LAN first."""
     addrs = set()
@@ -261,7 +290,7 @@ class Handler(SimpleHTTPRequestHandler):
         if self.path in ("/api/logout", "/api/koko/submit", "/api/koko/query", "/api/koko/models",
                          "/api/koko/balance", "/api/nl/models", "/api/nl/credits", "/api/nl/quote",
                          "/api/nl/quote/batch", "/api/nl/upload", "/api/nl/submit", "/api/nl/query",
-                         "/api/download", "/api/llm/generate"):
+                         "/api/download", "/api/llm/generate", "/api/llm/config"):
             if not self.require_auth():
                 return
         try:
@@ -295,6 +324,8 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.download_video(data)
             if self.path == "/api/llm/generate":
                 return self.llm_generate(data)
+            if self.path == "/api/llm/config":
+                return self.llm_config(data)
             return send_json(self, {"error": "Unknown API route"}, 404)
         except ValueError as e:
             return send_json(self, {"error": str(e)}, 400)
@@ -575,14 +606,16 @@ class Handler(SimpleHTTPRequestHandler):
         return send_json(self, {"ok": True, "filename": path.name, "url": "/downloads/" + path.name, "size": len(raw), "content_type": content_type})
 
     def llm_generate(self, data):
-        endpoint = (data.get("endpoint") or "").strip()
-        api_key = (data.get("api_key") or "").strip()
-        model = (data.get("model") or "").strip()
+        endpoint = (data.get("endpoint") or "").strip() or SERVER_CONFIG["deepseek_endpoint"]
+        api_key = (data.get("api_key") or "").strip() or SERVER_CONFIG["deepseek_api_key"]
+        model = (data.get("model") or "").strip() or SERVER_CONFIG["deepseek_model"]
         instruction = (data.get("instruction") or "").strip()
         if not endpoint.startswith("https://"):
-            raise ValueError("LLM endpoint must be a full HTTPS Chat Completions URL.")
-        if not api_key or not model or not instruction:
-            raise ValueError("LLM API key, model, and instruction are required.")
+            raise ValueError("LLM endpoint 必须是完整的 HTTPS Chat Completions 地址。")
+        if not api_key:
+            raise ValueError("尚未配置 DeepSeek API Key：请在「接口设置」填写，或由管理员在 server_config.json 里配置统一 Key。")
+        if not model or not instruction:
+            raise ValueError("LLM model 和 instruction 都是必填项。")
         payload = {
             "model": model,
             "temperature": 1.0,
@@ -608,6 +641,14 @@ class Handler(SimpleHTTPRequestHandler):
             raise RuntimeError("Could not reach LLM endpoint: %s" % e.reason)
         return send_json(self, {"ok": True, "model": result.get("model", model), "response": result})
 
+    def llm_config(self, data):
+        return send_json(self, {
+            "ok": True,
+            "server_key": bool(SERVER_CONFIG["deepseek_api_key"]),
+            "endpoint": SERVER_CONFIG["deepseek_endpoint"],
+            "model": SERVER_CONFIG["deepseek_model"],
+        })
+
 
 def port_in_use(host, port):
     probe_host = "127.0.0.1" if host == "0.0.0.0" else host
@@ -628,6 +669,10 @@ def main():
     else:
         print("  LAN:    http://%s:%d" % (HOST, PORT))
     print("  Access password: %s" % ACCESS_CODE)
+    if SERVER_CONFIG["deepseek_api_key"]:
+        print("  Unified DeepSeek key: configured (server_config.json / SPS_DEEPSEEK_KEY)")
+    else:
+        print("  Unified DeepSeek key: not configured (each user may enter their own)")
     if ACCESS_CODE_CREATED:
         print("  (new password saved to access_code.txt next to app.py)")
     print("  Change it via SPS_PASSWORD env var or by editing access_code.txt, then restart.")
