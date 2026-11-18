@@ -17,6 +17,9 @@ NonLinear 接入说明
 - API Base：https://nonlinear.diy/api，文档：https://nonlinear.diy/developers
 - 在「接口设置 → NonLinear」粘贴 nl_live_... 密钥，点「查询余额」可读取可用 credits 并加载可用模型。
 - 模型列表来自 GET /models（只显示 kind=video 且 available 的模型），单价是 credits/秒，时长为该模型允许的秒数区间。
+- 分辨率、画面比例、参考素材上限都从模型的 pricing 元数据读取：pricing.resolutions 决定可选分辨率，每个分辨率的 sizes 决定可用比例，max_images / max_videos 决定素材上限。
+- 若模型没有 pricing 元数据（分辨率固定，如 seedance / minimax-h3），分辨率下拉会锁定为「模型默认分辨率」，提交时不会发送 resolution，避免被上游忽略或报错。
+- 分辨率会直接影响花费（例：wan30-720p 5 秒 480p=25、720p=40、1080p=89 credits），切换后会自动重新报价。
 - 「报价（先看花费）」调用 POST /quote，返回本次冻结 credits、账户余额、是否够付、预计耗时；切换时长/比例/分辨率会自动重新报价。
 - 提交走 POST /generations，查询走 GET /generations/{id}，成片地址在返回的 assets[].url，下载时会自动拼成完整 https 地址。
 - 团队积分池：在「接口设置 → 团队积分池 ID」填入 `https://nonlinear.diy/orgs/<UUID>` 里的 UUID，之后报价余额、冻结与扣款都走团队池（接口会以 `X-Nonlinear-Org` 头和 `org_id` 字段传递）。必须是该团队成员，Key 也需属于该团队成员。
