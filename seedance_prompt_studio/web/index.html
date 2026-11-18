@@ -143,10 +143,10 @@ button,input,textarea,select{font:inherit}button{cursor:pointer;border:0;border-
           <div class="settings">
             <div class="field full"><label>DeepSeek API 接口地址</label><input id="llmEndpoint" value="https://api.deepseek.com/chat/completions" /></div>
             <div class="field"><label>模型名称</label><input id="llmModel" value="deepseek-flash" /></div>
-            <div class="field"><label>DeepSeek API Key</label><input type="password" id="llmKey" autocomplete="off" placeholder="粘贴你的 DeepSeek API Key" /></div>
+            <div class="field"><label>DeepSeek API Key</label><input type="password" id="llmKey" autocomplete="off" placeholder="留空则使用服务器统一 Key" /><small id="llmKeyHint">服务器未配置统一 Key 时需要填写。</small></div>
             <div class="field"><label>连接测试</label><div class="row"><span class="muted" id="llmTestText">等待配置</span><button class="ghost small" onclick="testDeepSeek()">测试 DeepSeek</button></div></div>
           </div>
-          <div class="hint">默认使用 DeepSeek 官方 Chat Completions 接口和 deepseek-flash。密钥只在本次运行的页面内存中使用，经本机 Python 后端转发，不写入项目文件或日志。生成提示词时，每条都会真实调用一次 DeepSeek API；测试连接只验证接口，不代替生成调用。</div>
+          <div class="hint" id="llmHint">默认使用 DeepSeek 官方 Chat Completions 接口和 deepseek-flash。若管理员在 server_config.json 配置了统一 Key，所有人直接使用它，浏览器里不需要填写；个人填写的 Key 优先生效，且只存在页面内存中。生成提示词时每条结果都会真实调用一次 DeepSeek API。</div>
         </div>
         <div class="panel">
           <div class="panel-head"><div><h3>本地数据与隐私</h3><p>商品资料、提示词和任务记录保存在当前浏览器；生成的视频保存在安装目录的 downloads 文件夹。</p></div></div>
@@ -160,7 +160,7 @@ button,input,textarea,select{font:inherit}button{cursor:pointer;border:0;border-
 <script>
 const STORE='seedancePromptStudio_v1';
 let prompts=[]; let tasks=[]; let referenceImages=[]; let referenceVideos=[]; let selectedAngle='all';
-let memory={seedanceKey:'',llmKey:'',nlKey:'',nlOrg:''};
+let memory={seedanceKey:'',llmKey:'',nlKey:'',nlOrg:''}; let serverLlm=false;
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function productData(){return {name:$('productName').value.trim(),category:$('category').value,prompt:$('productPrompt').value.trim()}}
@@ -296,7 +296,7 @@ async function generateBatch(){
  const motherPrompt=$('motherPrompt').value.trim();
  if(!motherPrompt){alert('请先粘贴一条母提示词。DeepSeek 将以它为基础进行裂变。');$('motherPrompt').focus();return}
  if(!p.name&&!p.prompt){if(!confirm('你没有填写商品名称和提示词。将完全依据母提示词裂变，模型无法核实母提示词以外的商品细节。是否继续？'))return}
- if(!$('llmEndpoint').value.trim()||!$('llmModel').value.trim()||!memory.llmKey){alert('请先到“接口设置”填写 DeepSeek API Key。KOKO Key 不能代替 DeepSeek Key。');goView('settings');return}
+ if(!$('llmEndpoint').value.trim()||!$('llmModel').value.trim()||(!memory.llmKey&&!serverLlm)){alert('DeepSeek 还没可用：请到“接口设置”填写 Key，或让管理员在 server_config.json 配置统一 Key。');goView('settings');return}
  const n=+$('batchCount').value, btn=$('generateBtn');
  btn.disabled=true;let done=0,failed=0;btn.textContent=`正在调用 DeepSeek 0/${n}`;$('generationStatus').textContent=`DeepSeek API 调用中：0/${n}。每条提示词对应一次独立请求。模型：${$('llmModel').value.trim()}`;
  const anglePool=selectedAngle==='all'?getAngles(n):Array(n).fill(selectedAngle);
@@ -435,11 +435,26 @@ async function refreshTask(id){const t=tasks.find(x=>x.id===id);const nl=t&&t.pr
 async function refreshAllTasks(){const done=['succeeded','completed','failed','expired','canceled','cancelled','blocked'];const list=tasks.filter(t=>!t.id.startsWith('local_failed_')&&!done.includes(t.status));for(const t of list){await refreshTask(t.id)}}
 async function saveVideo(id){const t=tasks.find(x=>x.id===id);if(!t?.videoUrl)return;try{const r=await api('/api/download',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:absMediaUrl(t.videoUrl),filename:(t.title||'seedance_video').replace(/[^A-Za-z0-9._-]+/g,'_')+'.mp4'})});const j=await r.json();if(!r.ok||!j.ok)throw new Error(j.error||'Download failed');t.localUrl=j.url;save();renderTasks();toast('视频已保存到本地 downloads 文件夹')}catch(e){alert('下载失败：'+e.message)}}
 function clearFinishedTasks(){if(!confirm('清理已完成、失败或过期的任务记录？'))return;const done=['succeeded','completed','failed','expired','canceled','cancelled','blocked'];tasks=tasks.filter(t=>!done.includes(t.status));save();renderTasks()}
-async function testDeepSeek(){const status=$('llmTestText');if(!memory.llmKey){status.textContent='请先填写 DeepSeek API Key';return}status.textContent='正在连接 DeepSeek…';try{const r=await api('/api/llm/generate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({endpoint:$('llmEndpoint').value.trim(),model:$('llmModel').value.trim(),api_key:memory.llmKey,instruction:'Return one JSON object only with keys: connected (true), message (short Chinese confirmation).'})});let j;try{j=await r.json()}catch(e){throw new Error('接口返回内容不是 JSON')}if(!r.ok||!j.ok)throw new Error(j.error||'连接失败');const model=j.model||j.response?.model||$('llmModel').value;status.textContent='连接成功 · '+model;status.style.color='#16845d'}catch(e){status.textContent='连接失败：'+e.message;status.style.color='#b42318'}}
-async function loadKokoModels(){if(!memory.seedanceKey){$('kokoInfoText').textContent='请先填写 KOKO API Key';return}try{const r=await api('/api/koko/models',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({api_key:memory.seedanceKey})});const j=await r.json();if(!r.ok||!j.ok)throw new Error(j.error||'读取模型失败');const models=j.response.models||j.response.data||[];const lines=models.filter(m=>String(m.id||'').includes('sd20')).map(m=>`${m.id}: ${m.price_cny!=null?'¥'+m.price_cny:(m.points+' 积分')} / 条`).join('；');$('kokoInfoText').textContent=lines||'已连接，接口已返回模型数据。';$('apiTestText').textContent='KOKO API 连接成功';$('apiTestText').style.color='#16845d'}catch(e){$('kokoInfoText').textContent='读取失败：'+e.message;$('apiTestText').textContent='KOKO API 连接失败'}}async function testKoko(){await loadKokoModels() }async function testServer(){try{const r=await fetch('/api/health');const j=await r.json();$('serverStatus').textContent=j.ok?'● 本地服务正常':'● 本地服务异常';if(j.authed===false)showLoginGate();else hideLoginGate()}catch(e){$('serverStatus').textContent='● 本地服务未连接，请通过启动脚本打开工具'}}
+async function testDeepSeek(){const status=$('llmTestText');if(!memory.llmKey&&!serverLlm){status.textContent='请先填写 DeepSeek API Key，或让管理员配置统一 Key';return}status.textContent='正在连接 DeepSeek…';try{const r=await api('/api/llm/generate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({endpoint:$('llmEndpoint').value.trim(),model:$('llmModel').value.trim(),api_key:memory.llmKey,instruction:'Return one JSON object only with keys: connected (true), message (short Chinese confirmation).'})});let j;try{j=await r.json()}catch(e){throw new Error('接口返回内容不是 JSON')}if(!r.ok||!j.ok)throw new Error(j.error||'连接失败');const model=j.model||j.response?.model||$('llmModel').value;status.textContent='连接成功 · '+model;status.style.color='#16845d'}catch(e){status.textContent='连接失败：'+e.message;status.style.color='#b42318'}}
+async function loadKokoModels(){if(!memory.seedanceKey){$('kokoInfoText').textContent='请先填写 KOKO API Key';return}try{const r=await api('/api/koko/models',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({api_key:memory.seedanceKey})});const j=await r.json();if(!r.ok||!j.ok)throw new Error(j.error||'读取模型失败');const models=j.response.models||j.response.data||[];const lines=models.filter(m=>String(m.id||'').includes('sd20')).map(m=>`${m.id}: ${m.price_cny!=null?'¥'+m.price_cny:(m.points+' 积分')} / 条`).join('；');$('kokoInfoText').textContent=lines||'已连接，接口已返回模型数据。';$('apiTestText').textContent='KOKO API 连接成功';$('apiTestText').style.color='#16845d'}catch(e){$('kokoInfoText').textContent='读取失败：'+e.message;$('apiTestText').textContent='KOKO API 连接失败'}}async function testKoko(){await loadKokoModels() }async function testServer(){try{const r=await fetch('/api/health');const j=await r.json();$('serverStatus').textContent=j.ok?'● 本地服务正常':'● 本地服务异常';if(j.authed===false)showLoginGate();else{hideLoginGate();loadLlmConfig()}}catch(e){$('serverStatus').textContent='● 本地服务未连接，请通过启动脚本打开工具'}}
 function showLoginGate(){$('loginGate').classList.remove('hidden');setTimeout(()=>$('loginPassword').focus(),50)}
 function hideLoginGate(){$('loginGate').classList.add('hidden')}
-async function doLogin(){const pwd=$('loginPassword').value.trim();if(!pwd){$('loginMsg').textContent='请输入访问密码。';return}const btn=$('loginBtn');btn.disabled=true;$('loginMsg').textContent='正在验证…';try{const r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:pwd})});const j=await r.json();if(!r.ok||!j.ok)throw new Error(j.error||'密码不正确');$('loginPassword').value='';$('loginMsg').textContent='';hideLoginGate();$('serverStatus').textContent='● 本地服务正常';restore()}catch(e){$('loginMsg').textContent=e.message}finally{btn.disabled=false}}
+async function doLogin(){const pwd=$('loginPassword').value.trim();if(!pwd){$('loginMsg').textContent='请输入访问密码。';return}const btn=$('loginBtn');btn.disabled=true;$('loginMsg').textContent='正在验证…';try{const r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:pwd})});const j=await r.json();if(!r.ok||!j.ok)throw new Error(j.error||'密码不正确');$('loginPassword').value='';$('loginMsg').textContent='';hideLoginGate();$('serverStatus').textContent='● 本地服务正常';restore();loadLlmConfig()}catch(e){$('loginMsg').textContent=e.message}finally{btn.disabled=false}}
+async function loadLlmConfig(){
+ try{
+  const r=await api('/api/llm/config',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+  const j=await r.json();
+  if(!j.ok)return;
+  serverLlm=!!j.server_key;
+  if(!$('llmEndpoint').value.trim())$('llmEndpoint').value=j.endpoint||'https://api.deepseek.com/chat/completions';
+  if(!$('llmModel').value.trim())$('llmModel').value=j.model||'deepseek-flash';
+  updateLlmUi();
+ }catch(e){}
+}
+function updateLlmUi(){
+ $('llmKeyHint').textContent=serverLlm?'服务器已配置统一 DeepSeek Key，可留空；填写个人 Key 会优先使用。':'服务器未配置统一 Key，需要填写自己的 Key（或让管理员配置 server_config.json）。';
+ if(!$('llmTestText').textContent||$('llmTestText').textContent==='等待配置')$('llmTestText').textContent=serverLlm?'将使用服务器统一 Key':'等待配置';
+}
 async function logout(){try{await fetch('/api/logout',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});}catch(e){}memory.seedanceKey='';memory.llmKey='';showLoginGate()}
 async function api(url,opts){const r=await fetch(url,opts);if(r.status===401){showLoginGate();throw new Error('登录已过期，请重新输入访问密码。')}return r}
 let quoteTimer=null; let quoteSeq=0;

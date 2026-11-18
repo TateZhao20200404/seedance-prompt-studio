@@ -9,6 +9,9 @@ seedance_prompt_studio/downloads/*
 # 局域网共享的访问密码
 access_code.txt
 
+# 服务端统一配置（含 DeepSeek 统一 Key，绝不提交）
+server_config.json
+
 # 系统与编辑器
 .DS_Store
 Thumbs.db

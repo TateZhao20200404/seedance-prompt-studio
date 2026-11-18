@@ -96,7 +96,17 @@ DeepSeek 母提示词裂变
 4. 页面会显示 DeepSeek 生成进度；单条失败会显示错误原因，不会伪装成成功结果。
 5. 建议先设置 2-3 条测试，检查裂变方向符合预期后再批量生成。
 
-默认接入 DeepSeek 官方 Chat Completions：https://api.deepseek.com/chat/completions，模型 deepseek-flash（关闭思考模式，要求 JSON 输出）。填写自己的 DeepSeek API Key 后，点击“测试 DeepSeek”，连接成功后即可逐条生成。密钥仅保存在当前页面内存，经本机 Python 后端转发，不写入项目文件。
+统一 DeepSeek Key（推荐，多人共用一把）
+---------------------------------------
+1. 复制 server_config.example.json 为 server_config.json（与 app.py 同目录，已加入 .gitignore）。
+2. 填写 deepseek_api_key，可选改 deepseek_endpoint / deepseek_model，然后重启服务。
+3. 之后所有使用者打开页面直接可用，浏览器里不再需要填 Key；启动窗口会显示
+   "Unified DeepSeek key: configured"。
+4. 也可用环境变量覆盖（优先级高于文件）：SPS_DEEPSEEK_KEY / SPS_DEEPSEEK_ENDPOINT / SPS_DEEPSEEK_MODEL。
+5. 个人仍可在「接口设置」填写自己的 Key，填写后优先使用个人 Key，且只存在页面内存中。
+6. 统一 Key 只在服务端使用，永远不会下发到浏览器；日志不打印 Key。
+
+默认接入 DeepSeek 官方 Chat Completions：https://api.deepseek.com/chat/completions，模型 deepseek-flash（关闭思考模式，要求 JSON 输出）。
 
 参考图 / 参考视频
 -----------------
