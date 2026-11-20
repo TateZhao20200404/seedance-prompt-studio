@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Seedance Prompt Studio - LAN-capable helper server. Uses Python standard library."""
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
-from urllib.request import Request, urlopen
+from urllib.request import Request, build_opener, ProxyHandler, getproxies
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse, unquote
 from pathlib import Path
@@ -16,7 +16,6 @@ PORT = int(os.environ.get("SPS_PORT", "8765"))
 KOKO_API = "https://pay.kokoai.online/openapi/v1"
 NL_API = "https://nonlinear.diy/api"
 NL_MEDIA_BASE = "https://nonlinear.diy"
-NL_PROMPT_LIMIT = 2000
 SESSION_COOKIE = "sps_session"
 SESSION_TTL = 12 * 3600
 LOGIN_WINDOW = 60
@@ -172,6 +171,12 @@ def validate_video_request(model, prompt, duration, ratio, resolution):
     if spec["max_prompt"] and len(prompt) > spec["max_prompt"]:
         raise ValueError("%s 的提示词上限为 %d 字符，当前 %d 字符，请精简后重试。"
                          % (model, spec["max_prompt"], len(prompt)))
+
+
+def open_url(req, timeout=180):
+    """Build a fresh opener per request: urlopen caches the system proxy once per process,
+    so a long-running server keeps using a proxy port that may since have been closed."""
+    return build_opener(ProxyHandler(getproxies())).open(req, timeout=timeout)
 
 
 def read_json(handler):
@@ -374,7 +379,7 @@ class Handler(SimpleHTTPRequestHandler):
             headers[key] = value
         req = Request(url, data=body, method=method, headers=headers)
         try:
-            with urlopen(req, timeout=180) as resp:
+            with open_url(req) as resp:
                 raw = resp.read()
                 return json.loads(raw.decode("utf-8")) if raw else {}
         except HTTPError as e:
@@ -543,9 +548,6 @@ class Handler(SimpleHTTPRequestHandler):
         prompt = str(data.get("prompt") or "").strip()
         if not prompt:
             raise ValueError("提示词不能为空。")
-        if len(prompt) > NL_PROMPT_LIMIT:
-            raise ValueError("NonLinear 单条提示词上限 %d 字符，当前 %d 字符。请压缩提示词，或改用 KOKO 服务商（上限 8000 / 15000 字符）。"
-                             % (NL_PROMPT_LIMIT, len(prompt)))
         model_id = str(data.get("model_id") or "").strip()
         if not model_id:
             raise ValueError("请先选择模型。")
@@ -597,7 +599,7 @@ class Handler(SimpleHTTPRequestHandler):
             name += ".mp4"
         req = Request(url, headers={"User-Agent": "SeedancePromptStudio/1.0"})
         try:
-            with urlopen(req, timeout=180) as resp:
+            with open_url(req) as resp:
                 content_type = (resp.headers.get("Content-Type", "") or "").split(";", 1)[0].strip().lower()
                 raw = resp.read(500 * 1024 * 1024 + 1)
         except Exception as e:
@@ -646,7 +648,7 @@ class Handler(SimpleHTTPRequestHandler):
             "Accept": "application/json",
         })
         try:
-            with urlopen(req, timeout=180) as resp:
+            with open_url(req) as resp:
                 result = json.loads(resp.read().decode("utf-8"))
         except HTTPError as e:
             detail = e.read().decode("utf-8", errors="replace")
@@ -660,7 +662,6 @@ class Handler(SimpleHTTPRequestHandler):
             "ok": True,
             "server_key": bool(SERVER_CONFIG["nonlinear_api_key"]),
             "org_id": SERVER_CONFIG["nonlinear_org_id"],
-            "prompt_limit": NL_PROMPT_LIMIT,
         })
 
     def llm_config(self, data):
