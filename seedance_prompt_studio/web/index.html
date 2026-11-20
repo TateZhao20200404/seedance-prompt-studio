@@ -508,16 +508,30 @@ async function submitNonLinear(btn){
  for(let i=0;i<chosen.length;i++){
   const p=chosen[i];
   try{
-   const res=await api('/api/nl/submit',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({api_key:nlKey(),org_id:nlOrg(),model_id:model,prompt:p.prompt,params})});
-   const j=await res.json();
-   if(!res.ok||!j.ok)throw new Error(j.error||'Submit failed');
-   const id=j.response&&j.response.id;
-   if(!id)throw new Error('NonLinear 没有返回任务 ID：'+JSON.stringify(j.response).slice(0,200));
-   tasks.unshift({id,provider:'nonlinear',promptId:p.id,title:p.title,status:(j.response.status||'queued'),videoUrl:'',localUrl:'',createdAt:new Date().toISOString(),model});
+   const idem='sps_'+p.id.replace(/[^A-Za-z0-9_-]/g,'')+'_'+Date.now();
+   let lastErr=null, submitted=null;
+   for(let attempt=0;attempt<3;attempt++){
+    try{
+     const res=await api('/api/nl/submit',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({api_key:nlKey(),org_id:nlOrg(),model_id:model,prompt:p.prompt,params,idempotency_key:idem})});
+     const j=await res.json();
+     if(!res.ok||!j.ok)throw new Error(j.error||'Submit failed');
+     submitted=j.response;lastErr=null;break;
+    }catch(e){
+     lastErr=e;
+     const transient=/HTTP 5\d\d|upstream_route_unavailable|timeout|timed out|capacity|rate.?limit|429/i.test(e.message);
+     if(!transient||attempt===2)break;
+     toast(`「${p.title}」提交失败，${attempt===0?3:8} 秒后重试（${attempt+1}/2）：`+String(e.message).slice(0,80));
+     await new Promise(r=>setTimeout(r,attempt===0?3000:8000));
+    }
+   }
+   if(lastErr)throw lastErr;
+   const id=submitted&&submitted.id;
+   if(!id)throw new Error('NonLinear 没有返回任务 ID：'+JSON.stringify(submitted).slice(0,200));
+   tasks.unshift({id,provider:'nonlinear',promptId:p.id,title:p.title,status:(submitted.status||'queued'),videoUrl:'',localUrl:'',createdAt:new Date().toISOString(),model});
    ok++;save();renderTasks();
    await new Promise(r=>setTimeout(r,700));
   }catch(e){
-   tasks.unshift({id:'local_failed_'+Date.now()+'_'+i,provider:'nonlinear',promptId:p.id,title:p.title,status:'failed',error:e.message,createdAt:new Date().toISOString()});
+   tasks.unshift({id:'local_failed_'+Date.now()+'_'+i,provider:'nonlinear',promptId:p.id,title:p.title,status:'failed',error:e.message,createdAt:new Date().toISOString(),model});
    save();renderTasks();
   }
  }
