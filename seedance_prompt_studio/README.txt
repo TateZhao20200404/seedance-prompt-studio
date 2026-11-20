@@ -16,8 +16,10 @@ NonLinear 接入说明
 ------------------
 - API Base：https://nonlinear.diy/api，文档：https://nonlinear.diy/developers
 - 密钥与团队池建议统一在服务端配置（见下一节）；未配置时可在「接口设置 → NonLinear」粘贴 nl_live_... 密钥，点「查询余额」加载可用模型。
-- 提示词长度：NonLinear 已取消单条提示词 2000 字符限制，本工具也不再拦截，提示词卡片只显示当前字数。若账号侧仍返回 400 `prompt exceeds ...`，按返回信息精简即可。
-- 「压缩到 2000 字符内」是可选手动工具：用统一 DeepSeek 把选中提示词压到 2000 字符以内（保留商品事实、镜头顺序与时长结构；压得过短会自动再扩写回细节）。提交时不再检查长度，也不会强制或自动压缩。
+- 提示词长度：没有全局 2000 字符限制了，改为**按模型上限**校验，上限读取自模型列表的 `max_prompt_chars`（如 Seedance 2.0 系列 30000、Seedance 2.5 6000、MiniMax H3 7000、Wan 3.0 20000、Wan 3.0 Beta / Alpha 5000）。提示词卡片显示「当前字数 / 该模型上限」，超限标红；切换模型后会自动重算。
+- 提交时若选中的提示词超过当前模型上限，会弹窗列出超限条目并询问是否用 DeepSeek 自动压缩到上限内；选择取消即中止提交，不会向上游发起请求。压缩保留商品事实、镜头顺序与时长结构，压得过短会自动再扩写回细节。
+- 「压缩超限提示词」按钮：按当前所选模型的上限，手动压缩选中且超限的提示词；未选择 NonLinear 模型时不可用。
+- 若服务商元数据里没有 `max_prompt_chars`（或没有上限），工具不拦截，由上游决定。
 - 不能把一条提示词拆成多批提交：每次生成只接受一条提示词，拆开只会得到多段互不连贯的视频，而不是更长的成片。要么压缩提示词，要么改用 KOKO（上限 8000 / 15000 字符）。
 - 模型列表来自 GET /models（只显示 kind=video 且 available 的模型），单价是 credits/秒，时长为该模型允许的秒数区间。
 - 分辨率、画面比例、参考素材上限都从模型的 pricing 元数据读取：pricing.resolutions 决定可选分辨率，每个分辨率的 sizes 决定可用比例，max_images / max_videos 决定素材上限。
@@ -152,6 +154,8 @@ DeepSeek 母提示词裂变
 - NonLinear 403 `API key lacks the library scope`：该 Key 没有上传权限，生成参考素材需要到控制台重新创建带 library 权限的 Key，或先移除参考素材。
 - NonLinear 400 `unknown model`：模型 ID 失效或未开放，点「查询余额」重新加载模型列表。
 - NonLinear 团队池相关报错（`forbidden` / `not a member`）：确认团队 ID 正确且当前 Key 属于该团队成员；也可清空团队 ID 改回个人余额计费。
+- NonLinear 503 `upstream_route_unavailable`（上游生成线路不可用）：该模型背后的供应商通道临时不可用，换一个模型重试即可；这类请求未被受理，失败的任务会退回冻结的 credits。
+- NonLinear 400 `the prompt is N characters; X accepts at most M`：说明提示词超过该模型上限，工具通常会在提交前拦下；若换了模型仍出现，按返回的 M 手动精简或点「压缩超限提示词」。
 - 429 RATE_LIMITED：单个 Key 超过每分钟 120 次请求，稍后重试。
 - 任务失败：查看任务卡片中的 failure_reason；失败任务 KOKO 会自动退款。
 - 显示「生成失败 · 子任务 N」且原因是「模型没有按要求返回 JSON」：DeepSeek 偶尔会在 JSON 末尾多写一个逗号、或在字符串里写裸换行。工具现在会自动容错（去掉多余逗号、转义裸换行、剥离代码块和多余说明），仍解析不出时会对该条自动重试一次；连续两条都失败才会显示失败。
