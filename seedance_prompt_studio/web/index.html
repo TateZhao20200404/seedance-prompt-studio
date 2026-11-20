@@ -82,7 +82,7 @@ button,input,textarea,select{font:inherit}button{cursor:pointer;border:0;border-
           <div class="row" style="justify-content:space-between;align-items:center"><span class="muted" style="font-size:12px">生成引擎：DeepSeek API（强制调用）</span><button class="primary" id="generateBtn" onclick="generateBatch()">✦ 生成提示词</button></div>
           <div class="hint" id="generationStatus">每一条都会单独向 DeepSeek 发起一次 API 请求。生成进度会显示已完成的真实模型调用数量；没有配置母提示词时不会启动生成。</div>
         </div>
-        <div class="row" style="justify-content:space-between;margin:18px 0 10px"><div><b>生成结果</b> <span class="muted" id="promptCount">0 条</span></div><div class="row"><button class="ghost small" onclick="selectAllPrompts(true)">全选</button><button class="ghost small" onclick="selectAllPrompts(false)">取消全选</button><button class="ghost small" onclick="compressOverLimit()">压缩到 2000 字符内</button><button class="ghost small" onclick="exportPrompts('txt')">导出 TXT</button><button class="ghost small" onclick="exportPrompts('csv')">导出 CSV</button><button class="danger small" onclick="deleteSelectedPrompts()">删除选中</button></div></div>
+        <div class="row" style="justify-content:space-between;margin:18px 0 10px"><div><b>生成结果</b> <span class="muted" id="promptCount">0 条</span></div><div class="row"><button class="ghost small" onclick="selectAllPrompts(true)">全选</button><button class="ghost small" onclick="selectAllPrompts(false)">取消全选</button><button class="ghost small" onclick="compressOverLimit()">压缩超限提示词</button><button class="ghost small" onclick="exportPrompts('txt')">导出 TXT</button><button class="ghost small" onclick="exportPrompts('csv')">导出 CSV</button><button class="danger small" onclick="deleteSelectedPrompts()">删除选中</button></div></div>
         <div class="prompt-list" id="promptList"><div class="empty"><b>还没有提示词</b>先填写商品资料，再点击“生成提示词”。</div></div>
         <div class="row" style="justify-content:flex-end;margin-top:16px"><button class="primary" onclick="goView('videos')">下一步：提交 Seedance 生成视频 →</button></div>
       </section>
@@ -297,9 +297,9 @@ $('videoProvider').addEventListener('change',async()=>{
  resetQuoteText();
  if(provider()==='nonlinear')await loadNlModels();
  rebuildModelSelect();
- syncModelOptions();updateProviderUi();save();
+ syncModelOptions();updateProviderUi();save();renderPrompts();
 });
-$('seedanceModel').addEventListener('change',()=>{syncModelOptions();updateProviderUi();scheduleQuote();save()});
+$('seedanceModel').addEventListener('change',()=>{syncModelOptions();updateProviderUi();scheduleQuote();save();renderPrompts()});
 $('resolution').addEventListener('change',()=>{syncRatioOptions();updateCapabilityHint();scheduleQuote();save()});
 ['submitDuration','submitRatio'].forEach(id=>$(id).addEventListener('change',()=>{updateCapabilityHint();scheduleQuote();save()}));
 function goView(v){document.querySelectorAll('.view').forEach(x=>x.classList.remove('active'));$('view-'+v).classList.add('active');document.querySelectorAll('.nav').forEach(x=>x.classList.toggle('active',x.dataset.view===v));if(v==='videos')updateSubmitHint();window.scrollTo({top:0,behavior:'smooth'})}
@@ -424,11 +424,14 @@ async function generateOnePrompt(p,motherPrompt,index,total,angle,strategy,exist
  const a=angleDefs[x.angle]?x.angle:angle;
  return {id:'p_'+Date.now()+'_'+index+'_'+Math.random().toString(36).slice(2,7),title:x.title||`AI 创意方案 ${index+1}`,angle:a,angleName:angleDefs[a]?.name||'AI 创意',hook:x.hook||'',tag:'DeepSeek API 生成',prompt:x.prompt,selected:true,createdAt:new Date().toISOString(),duration:+$('videoDuration').value,ratio:$('videoRatio').value};
 }
-function charLabel(text){return String(text||'').length+' 字符'}
-function lenTag(p){return `<span class="tag" id="len_${esc(p.id)}">${charLabel(p.prompt)}</span>`}
+function nlSelectedLimit(){const m=nlModel();const v=m?+m.max_prompt_chars:0;return v>0?v:0}
+function promptLimit(){return provider()==='nonlinear'?nlSelectedLimit():0}
+function overLimit(text){const lim=promptLimit();return lim>0&&String(text||'').length>lim}
+function charLabel(text){const n=String(text||'').length;const lim=promptLimit();return lim>0?n+' / '+lim+' 字符':n+' 字符'}
+function lenTag(p){return `<span class="tag${overLimit(p.prompt)?' warn':''}" id="len_${esc(p.id)}">${charLabel(p.prompt)}</span>`}
 function renderPrompts(){const root=$('promptList');$('promptCount').textContent=prompts.length+' 条';if(!prompts.length){root.innerHTML='<div class="empty"><b>还没有提示词</b>先填写商品资料，再点击“生成提示词”。</div>';return}root.innerHTML=prompts.map((p,i)=>`<article class="prompt-card" data-id="${esc(p.id)}"><div class="prompt-top"><div style="min-width:0"><div class="row"><input type="checkbox" ${p.selected?'checked':''} onchange="togglePrompt('${p.id}',this.checked)" aria-label="选择"/><div class="prompt-title">${esc(p.title)}</div></div><div class="prompt-meta"><span class="tag">${esc(p.tag||p.angleName)}</span><span class="tag">${esc(p.duration||15)} 秒</span><span class="tag">${esc(p.ratio||'9:16')}</span>${lenTag(p)}<span class="tag">${new Date(p.createdAt).toLocaleString()}</span></div></div><div class="prompt-actions"><button class="ghost small" onclick="copyPrompt('${p.id}')">复制</button><button class="ghost small" onclick="downloadPrompt('${p.id}')">下载</button><button class="danger small" onclick="deletePrompt('${p.id}')">删除</button></div></div><div class="prompt-summary">钩子：${esc(p.hook||'查看完整提示词')} · 方向：${esc(p.angleName||p.angle||'自定义')}</div><details><summary class="muted" style="cursor:pointer;font-size:12px">展开 / 编辑完整 Seedance 提示词</summary><textarea id="prompt_${esc(p.id)}" spellcheck="false" oninput="updatePrompt('${p.id}',this.value)">${esc(p.prompt)}</textarea><div class="card-bottom"><span class="muted" style="font-size:11px">支持直接修改，保存后提交视频生成。</span><button class="secondary small" onclick="copyPrompt('${p.id}')">复制完整提示词</button></div></details></article>`).join('')}
 function togglePrompt(id,v){const p=prompts.find(x=>x.id===id);if(p){p.selected=v;save();updateSubmitHint()}}
-function updatePrompt(id,v){const p=prompts.find(x=>x.id===id);if(p){p.prompt=v;save();const el=document.getElementById('len_'+id);if(el)el.textContent=charLabel(p.prompt)}}
+function updatePrompt(id,v){const p=prompts.find(x=>x.id===id);if(p){p.prompt=v;save();const el=document.getElementById('len_'+id);if(el){el.textContent=charLabel(p.prompt);el.className='tag'+(overLimit(p.prompt)?' warn':'')}}}
 function selectAllPrompts(v){prompts.forEach(p=>p.selected=v);save();renderPrompts();updateSubmitHint()}
 function deletePrompt(id){prompts=prompts.filter(p=>p.id!==id);save();renderPrompts();updateSubmitHint()}
 function deleteSelectedPrompts(){const n=prompts.filter(p=>p.selected).length;if(!n)return;if(!confirm(`删除选中的 ${n} 条提示词？`))return;prompts=prompts.filter(p=>!p.selected);save();renderPrompts();updateSubmitHint()}
@@ -460,6 +463,22 @@ async function submitNonLinear(btn){
  if(!memory.nlKey&&!serverNl){alert('请先到“接口设置”填写 NonLinear API Key，或让管理员配置统一 Key。');goView('settings');return}
  const model=$('seedanceModel').value;
  if(!model){alert('还没有加载 NonLinear 模型。请先在「接口设置」填入 Key 查询余额，再回来选择模型。');goView('settings');return}
+ const limit=nlSelectedLimit();
+ if(limit>0){
+  const over=chosen.filter(p=>p.prompt.length>limit);
+  if(over.length){
+   const names=over.slice(0,3).map(p=>`· ${p.title}（${p.prompt.length} 字符）`).join('\n');
+   if(!confirm(`当前模型 ${model} 的单条提示词上限为 ${limit} 字符，有 ${over.length} 条超出：\n${names}${over.length>3?'\n· …':''}\n\n是否用 DeepSeek 自动压缩到 ${limit} 字符内后继续提交？`))return;
+   if(!memory.llmKey&&!serverLlm){alert('压缩需要 DeepSeek：请到「接口设置」配置 Key。');goView('settings');return}
+   for(const p of over){
+    try{const res=await compressOnePrompt(p,limit);p.prompt=res.text;p.compressed=true}
+    catch(e){alert('压缩失败：'+e.message+'\n请手动精简后再提交。');save();renderPrompts();return}
+    save();renderPrompts();
+   }
+   const still=prompts.filter(p=>p.selected&&p.prompt.length>limit);
+   if(still.length){alert('仍有提示词超过 '+limit+' 字符，请手动精简后再提交。');goView('prompts');return}
+  }
+ }
  if(mediaTooLarge()){alert(`参考素材总量过大（上限约 ${MEDIA_TOTAL_MB} MB），请压缩或减少素材后重试。`);goView('product');return}
  const q=await quoteNow(true);
  if(q&&q.affordable===false&&!confirm(`余额不足以支付一条视频（需要 ${q.credits} credits，当前 ${q.balance}）。仍然尝试提交吗？`))return;
@@ -535,8 +554,8 @@ async function expandPromptText(text,limit){
  if(Array.isArray(content))content=content.map(x=>x.text||'').join('\n');
  return String(parseModelJson(content).prompt||'').trim();
 }
-async function compressOnePrompt(p){
- const limit=COMPRESS_TARGET;
+async function compressOnePrompt(p,target){
+ const limit=target||promptLimit()||COMPRESS_TARGET;
  let text=p.prompt;
  for(let i=0;i<3&&text.length>limit;i++)text=await compressPromptText(text,limit);
  if(text.length<=limit*0.6&&p.prompt.length>text.length){
@@ -546,15 +565,16 @@ async function compressOnePrompt(p){
  return {text,ok:text.length<=limit};
 }
 async function compressOverLimit(){
- const lim=COMPRESS_TARGET;
+ const lim=promptLimit();
+ if(!lim){alert('当前服务商没有可压缩的目标上限：请切换到 NonLinear 并选择模型（上限读取自模型的 max_prompt_chars）。');return}
  const targets=prompts.filter(p=>p.selected&&p.prompt.length>lim);
- if(!targets.length){alert(`选中的提示词都没有超过 ${lim} 字符。`);return}
+ if(!targets.length){alert(`选中的提示词都没有超过 ${lim} 字符（当前模型上限）。`);return}
  if(!memory.llmKey&&!serverLlm){alert('压缩需要 DeepSeek：请到「接口设置」配置 Key。');goView('settings');return}
  if(!confirm(`将用 DeepSeek 压缩 ${targets.length} 条超过 ${lim} 字符的提示词（保留商品事实与镜头顺序）。是否继续？`))return;
  let ok=0;
  for(const p of targets){
   try{
-   const res=await compressOnePrompt(p);
+   const res=await compressOnePrompt(p,lim);
    p.prompt=res.text;
    p.compressed=true;
    if(res.ok)ok++;else toast(`「${p.title}」压缩后仍超过 ${lim} 字符，请手动精简`);
