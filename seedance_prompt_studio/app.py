@@ -573,7 +573,8 @@ class Handler(SimpleHTTPRequestHandler):
             body["negative_prompt"] = negative
         if params:
             body["params"] = params
-        idem = "sps" + secrets.token_hex(14)
+        client_idem = str(data.get("idempotency_key") or "").strip()
+        idem = client_idem if re.fullmatch(r"[A-Za-z0-9_-]{8,80}", client_idem) else "sps" + secrets.token_hex(14)
         result = self.nl_request("POST", "/generations", self.nl_key(data), body,
                                  idempotency_key=idem, org_id=org)
         return send_json(self, {"ok": True, "response": result,
