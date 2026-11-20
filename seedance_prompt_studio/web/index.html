@@ -463,6 +463,12 @@ async function submitNonLinear(btn){
  if(!memory.nlKey&&!serverNl){alert('请先到“接口设置”填写 NonLinear API Key，或让管理员配置统一 Key。');goView('settings');return}
  const model=$('seedanceModel').value;
  if(!model){alert('还没有加载 NonLinear 模型。请先在「接口设置」填入 Key 查询余额，再回来选择模型。');goView('settings');return}
+ const mediaCount=referenceImages.length+referenceVideos.length;
+ const spec=nlModel();
+ if(mediaCount&&spec&&String(spec.id||'').startsWith('wan30')){
+  const warn=`当前模型 ${model} 属于 Wan 3.0 系列，本次实测（含 -ref 变体）带参考素材时会在生成阶段被上游判失败（generation_failure_unclassified，进度卡在 27%），冻结的 credits 要等失败回滚。\n\n建议先在「商品资料」移除参考素材再提交，或改用 Seedance 2.5 / MiniMax H3 等参考素材可用的模型。\n\n仍要带素材提交吗？`;
+  if(!confirm(warn)){goView('product');return}
+ }
  const limit=nlSelectedLimit();
  if(limit>0){
   const over=chosen.filter(p=>p.prompt.length>limit);
