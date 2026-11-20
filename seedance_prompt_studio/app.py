@@ -220,7 +220,7 @@ class Handler(SimpleHTTPRequestHandler):
 
     def log_message(self, fmt, *args):
         # Never log request bodies, API keys, or query-string values.
-        print("[%s] %s" % (self.log_date_time_string(), fmt % args))
+        print("[%s] %s" % (self.log_date_time_string(), fmt % args), flush=True)
 
     def end_headers(self):
         self.send_header("X-Content-Type-Options", "nosniff")
@@ -392,8 +392,10 @@ class Handler(SimpleHTTPRequestHandler):
                 code = inner.get("code") or detail.get("code") or ""
                 message = detail.get("message") if isinstance(detail.get("message"), str) else inner.get("message", "")
             text = "%s 错误 (HTTP %s): %s" % (label, e.code, message or json.dumps(detail, ensure_ascii=False))
+            print("[upstream] %s %s -> HTTP %s | %s" % (label, path, e.code, text[:500]), flush=True)
             raise UpstreamError(e.code, code, text)
         except URLError as e:
+            print("[upstream] %s %s -> unreachable | %s" % (label, path, e.reason), flush=True)
             raise RuntimeError("无法连接 %s：%s" % (label, e.reason))
 
     def koko_request(self, method, path, api_key, payload=None, idempotency_key=None):
@@ -652,8 +654,10 @@ class Handler(SimpleHTTPRequestHandler):
                 result = json.loads(resp.read().decode("utf-8"))
         except HTTPError as e:
             detail = e.read().decode("utf-8", errors="replace")
+            print("[upstream] LLM POST -> HTTP %s | %s" % (e.code, detail[:500]), flush=True)
             raise RuntimeError("LLM API error (HTTP %s): %s" % (e.code, detail[:2500]))
         except URLError as e:
+            print("[upstream] LLM POST -> unreachable | %s" % (e.reason,), flush=True)
             raise RuntimeError("Could not reach LLM endpoint: %s" % e.reason)
         return send_json(self, {"ok": True, "model": result.get("model", model), "response": result})
 
