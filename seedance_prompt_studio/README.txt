@@ -155,7 +155,8 @@ DeepSeek 母提示词裂变
 - NonLinear 400 `unknown model`：模型 ID 失效或未开放，点「查询余额」重新加载模型列表。
 - NonLinear 团队池相关报错（`forbidden` / `not a member`）：确认团队 ID 正确且当前 Key 属于该团队成员；也可清空团队 ID 改回个人余额计费。
 - NonLinear 503 `upstream_route_unavailable`（上游生成线路不可用）：该模型背后的供应商通道临时不可用，换一个模型重试即可；这类请求未被受理，失败的任务会退回冻结的 credits。
-- `generation_failure_unclassified`（进度长期停在 27% 后失败）：上游 yd 通道的内部错误。实测复现：Wan 3.0 系列（`wan30-720p` 与 `wan30-720p-ref` 都一样）在**带该批参考素材**时必现失败；把时长降到 2 秒、分辨率降到 480p 仍然失败，单独用其中任意一个素材也失败，而不带素材或换小图则成功。同一批素材换成 `seedance25-flash-alpha-ref`（Seedance 2.5 Flash Alpha）**生成成功**。因此：需要参考素材时请用 Seedance 2.5 系列（`seedance25-flash-alpha-ref` 5 credits/秒、`seedance25-720p-ref` 约 67 credits/秒），Wan 3.0 仅用于纯文生视频。工具在选中 `wan30*` 且存在参考素材时会先弹窗提醒。
+- Wan 3.0 系列（`wan-3.0` / `wan-3.0-ref`，旧 ID 为 `wan30-*`）目前不可用：提交直接被上游拒绝 `503 model_not_found: No available channel for model wan3.0-video`；此前带参考素材时还会在生成阶段失败（`generation_failure_unclassified`，卡在 27%）。需要参考素材请用 `seedance-2.5-flash-alpha-ref`（5 credits/秒）、`seedance-2.0-fast-ref`（8 credits/秒）或 `minimax-h3-ref`（2 credits/秒）。工具在选中 Wan 3.0 时会先弹窗提醒。
+- 上游模型 ID 会整体改名（如 `wan30-720p` → `wan-3.0`、`seedance25-720p` → `seedance-2.5`）。改名后旧 ID 一律 `unknown model` / `model_not_found`，这时刷新页面（Ctrl+F5）并重新加载一次模型列表即可。
 - NonLinear 400 `the prompt is N characters; X accepts at most M`：说明提示词超过该模型上限，工具通常会在提交前拦下；若换了模型仍出现，按返回的 M 手动精简或点「压缩超限提示词」。
 - 429 RATE_LIMITED：单个 Key 超过每分钟 120 次请求，稍后重试。
 - 任务失败：查看任务卡片中的 failure_reason；失败任务 KOKO 会自动退款。
