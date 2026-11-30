@@ -3,7 +3,7 @@
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from urllib.request import Request, build_opener, ProxyHandler, getproxies
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlparse, unquote
+from urllib.parse import urlparse, unquote, parse_qs
 from pathlib import Path
 import json, os, re, base64, subprocess, mimetypes, socket, ipaddress, threading, time, secrets, webbrowser
 
@@ -40,6 +40,30 @@ def load_access_code():
 
 
 ACCESS_CODE, ACCESS_CODE_CREATED = load_access_code()
+
+
+def load_api_token():
+    """Machine API token from SPS_API_TOKEN, else api_token.txt, else a new random one."""
+    env = os.environ.get("SPS_API_TOKEN", "").strip()
+    if env:
+        return env, False
+    path = ROOT / "api_token.txt"
+    if path.is_file():
+        token = path.read_text(encoding="utf-8").strip()
+        if token:
+            return token, False
+    token = "sps_" + secrets.token_urlsafe(27)
+    path.write_text(token + "\n", encoding="utf-8")
+    if os.name != "nt":
+        # A shared Mac/Linux box should not expose the token to other local users.
+        try:
+            os.chmod(path, 0o600)
+        except OSError:
+            pass
+    return token, True
+
+
+API_TOKEN, API_TOKEN_CREATED = load_api_token()
 
 
 def load_server_config():
@@ -145,6 +169,8 @@ MODEL_SPECS = {
 IMAGE_PREFIXES = ("data:image/jpeg", "data:image/png", "data:image/webp")
 VIDEO_PREFIXES = ("data:video/mp4", "data:video/webm", "data:video/quicktime")
 MEDIA_DATA_PREFIXES = IMAGE_PREFIXES + VIDEO_PREFIXES
+# KOKO bills per video, so the machine API reports a flat price per model.
+KOKO_CREDITS = {"koko-sd20": 15, "koko-sd20-fast": 12, "dp-sd20": 25}
 
 
 class UpstreamError(RuntimeError):
@@ -214,6 +240,90 @@ def safe_external_url(url):
     return url
 
 
+def media_url(url):
+    """NonLinear returns relative asset paths; machine clients need absolute URLs."""
+    url = str(url or "").strip()
+    return NL_MEDIA_BASE + url if url.startswith("/") else url
+
+
+def find_field(value, name, depth=3):
+    """Depth-first search for the first non-empty string field called `name`."""
+    if depth < 0:
+        return ""
+    if isinstance(value, dict):
+        found = value.get(name)
+        if isinstance(found, str) and found:
+            return found
+        for key in ("data", "response", "result", "output", "video"):
+            if key in value:
+                found = find_field(value[key], name, depth - 1)
+                if found:
+                    return found
+    elif isinstance(value, list):
+        for item in value[:5]:
+            found = find_field(item, name, depth - 1)
+            if found:
+                return found
+    return ""
+
+
+def upstream_error_message(data):
+    """Mirror the web UI: pick the first field that actually carries a failure reason."""
+    if not isinstance(data, dict):
+        return ""
+    for key in ("error", "error_detail", "failure_reason", "failureReason", "reason",
+                "message", "error_kind", "error_details"):
+        value = data.get(key)
+        if not value:
+            continue
+        if isinstance(value, str):
+            return value
+        if isinstance(value, dict):
+            for sub in ("message", "msg", "detail", "reason", "code"):
+                text = value.get(sub)
+                if isinstance(text, str) and text:
+                    return text
+            return json.dumps(value, ensure_ascii=False)
+    return ""
+
+
+def response_task_id(result):
+    """Task IDs come back at different depths per provider."""
+    if not isinstance(result, dict):
+        return ""
+    for path in (("id",), ("task_id",), ("data", "id"), ("data", "task_id"),
+                 ("response", "id"), ("response", "task_id"), ("response", "data", "id")):
+        node = result
+        for key in path:
+            node = node.get(key) if isinstance(node, dict) else None
+        if isinstance(node, str) and node:
+            return node
+    return ""
+
+
+def koko_catalog():
+    entries = []
+    for model_id, spec in MODEL_SPECS.items():
+        entries.append({
+            "provider": "koko",
+            "model_id": model_id,
+            "name": model_id,
+            "task": "image_to_video" if spec["max_images"] else "text_to_video",
+            "min_duration_s": min(spec["durations"]),
+            "max_duration_s": max(spec["durations"]),
+            "durations": list(spec["durations"]),
+            "resolutions": list(spec["resolutions"]),
+            "ratios": list(spec["ratios"]),
+            "max_images": spec["max_images"],
+            "max_videos": spec["max_videos"],
+            "max_prompt_chars": spec["max_prompt"],
+            "credits_per_video": KOKO_CREDITS.get(model_id),
+            "unit": "video",
+            "requires_api_key": True,
+        })
+    return entries
+
+
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(WEB), **kwargs)
@@ -263,7 +373,80 @@ class Handler(SimpleHTTPRequestHandler):
         target = urlparse(origin)
         return bool(target.netloc) and target.netloc.lower() == host
 
+    # --- machine API (/api/v1) -----------------------------------------
+    # Token auth instead of the browser session cookie, so other models and
+    # agents can call the service without logging in first.
+    def api_token_header(self):
+        auth = (self.headers.get("Authorization") or "").strip()
+        if auth.lower().startswith("bearer "):
+            return auth[7:].strip()
+        return (self.headers.get("X-API-Key") or "").strip()
+
+    def require_api_auth(self):
+        token = self.api_token_header()
+        if token and secrets.compare_digest(token, API_TOKEN):
+            return True
+        send_json(self, {"error": "Missing or invalid API token. Send 'Authorization: Bearer <token>'.",
+                         "auth_required": True}, 401)
+        return False
+
+    def api_get(self):
+        path = urlparse(self.path).path
+        query = parse_qs(urlparse(self.path).query)
+        if path == "/api/v1/health":
+            return send_json(self, {"ok": True, "app": "Seedance Prompt Studio",
+                                    "api_version": "v1", "auth": "bearer"})
+        if not self.require_api_auth():
+            return
+        try:
+            if path == "/api/v1/models":
+                return self.api_models(query)
+            if path == "/api/v1/openapi.json":
+                return send_json(self, build_openapi(self.api_base()))
+            if path == "/api/v1/tools.json":
+                return send_json(self, {"tools": build_tool_definitions(self.api_base()),
+                                        "auth": "Authorization: Bearer <api_token>"})
+            if path.startswith("/api/v1/generations/"):
+                return self.api_generation(unquote(path[len("/api/v1/generations/"):]).strip(), query)
+            if path.startswith("/api/v1/files/"):
+                return self.api_file_get(unquote(path[len("/api/v1/files/"):]).strip())
+            return send_json(self, {"error": "Unknown API route"}, 404)
+        except ValueError as e:
+            return send_json(self, {"error": str(e)}, 400)
+        except UpstreamError as e:
+            return send_json(self, {"error": str(e), "upstream_status": e.status, "code": e.code},
+                             502 if e.status >= 500 else 400)
+        except Exception as e:
+            return send_json(self, {"error": str(e)}, 500)
+
+    def api_post(self):
+        path = urlparse(self.path).path
+        if not self.require_api_auth():
+            return
+        try:
+            data = read_json(self)
+            if path == "/api/v1/quote":
+                return self.api_quote(data)
+            if path == "/api/v1/generations":
+                return self.api_submit(data)
+            if path == "/api/v1/files":
+                return self.download_video(data)
+            return send_json(self, {"error": "Unknown API route"}, 404)
+        except ValueError as e:
+            return send_json(self, {"error": str(e)}, 400)
+        except UpstreamError as e:
+            return send_json(self, {"error": str(e), "upstream_status": e.status, "code": e.code},
+                             502 if e.status >= 500 else 400)
+        except Exception as e:
+            return send_json(self, {"error": str(e)}, 500)
+
+    def api_base(self):
+        host = self.headers.get("Host") or ("127.0.0.1:%d" % PORT)
+        return "http://" + host
+
     def do_GET(self):
+        if self.path.startswith("/api/v1/"):
+            return self.api_get()
         if self.path == "/api/health":
             return send_json(self, {"ok": True, "app": "Seedance Prompt Studio",
                                     "authed": self.is_authenticated()})
@@ -290,6 +473,8 @@ class Handler(SimpleHTTPRequestHandler):
         return super().do_GET()
 
     def do_POST(self):
+        if self.path.startswith("/api/v1/"):
+            return self.api_post()
         if not self.same_origin():
             return send_json(self, {"error": "Cross-origin requests are not allowed."}, 403)
         if self.path == "/api/login":
@@ -532,6 +717,10 @@ class Handler(SimpleHTTPRequestHandler):
         if len(raw) > 15 * 1024 * 1024:
             raise ValueError("NonLinear 单个参考素材上限 15 MB，请压缩后再上传。")
         filename = re.sub(r"[^A-Za-z0-9._-]+", "_", str(data.get("filename") or "reference")) or "reference"
+        result = self.nl_upload_bytes(raw, mime, filename, data)
+        return send_json(self, {"ok": True, "response": result, "asset_id": result.get("id")})
+
+    def nl_upload_bytes(self, raw, mime, filename, data):
         boundary = "----sps" + secrets.token_hex(12)
         head = ("--%s\r\nContent-Disposition: form-data; name=\"file\"; filename=\"%s\"\r\n"
                 "Content-Type: %s\r\n\r\n" % (boundary, filename, mime)).encode("utf-8")
@@ -541,10 +730,9 @@ class Handler(SimpleHTTPRequestHandler):
             raw_body=head + raw + tail,
             content_type="multipart/form-data; boundary=" + boundary,
             idempotency_key=None, org_id=self.nl_org(data))
-        asset_id = result.get("id") if isinstance(result, dict) else ""
-        if not asset_id:
+        if not (isinstance(result, dict) and result.get("id")):
             raise RuntimeError("NonLinear 上传没有返回素材 ID。")
-        return send_json(self, {"ok": True, "response": result, "asset_id": asset_id})
+        return result
 
     def nl_submit(self, data):
         prompt = str(data.get("prompt") or "").strip()
@@ -597,7 +785,9 @@ class Handler(SimpleHTTPRequestHandler):
 
     def download_video(self, data):
         url = safe_external_url(data.get("url", ""))
-        name = re.sub(r"[^A-Za-z0-9._-]+", "_", data.get("filename", "seedance_video.mp4"))
+        raw_name = str(data.get("filename") or "seedance_video.mp4")
+        name = re.sub(r'[\\/:*?"<>|\x00-\x1f]+', "_", raw_name).strip(" .")
+        name = name[:120].strip(" .") or "seedance_video"
         if not name.lower().endswith((".mp4", ".mov", ".webm")):
             name += ".mp4"
         req = Request(url, headers={"User-Agent": "SeedancePromptStudio/1.0"})
@@ -679,6 +869,483 @@ class Handler(SimpleHTTPRequestHandler):
             "model": SERVER_CONFIG["deepseek_model"],
         })
 
+    # --- /api/v1 handlers ----------------------------------------------
+    def nl_catalog(self):
+        resp = self.nl_request("GET", "/models", self.nl_key({}), org_id=self.nl_org({}))
+        entries = []
+        for item in (resp.get("items") or []):
+            if not isinstance(item, dict) or item.get("kind") != "video":
+                continue
+            pricing = item.get("pricing") if isinstance(item.get("pricing"), dict) else {}
+            resolutions = [r.get("name") for r in (pricing.get("resolutions") or [])
+                           if isinstance(r, dict) and r.get("name")]
+            ratios = []
+            for res in (pricing.get("resolutions") or []):
+                for key in (res.get("sizes") or {}):
+                    if key not in ratios:
+                        ratios.append(key)
+            entries.append({
+                "provider": "nonlinear",
+                "model_id": item.get("id"),
+                "name": item.get("name"),
+                "task": item.get("task"),
+                "min_duration_s": item.get("min_duration_s"),
+                "max_duration_s": item.get("max_duration_s"),
+                "resolutions": resolutions,
+                "default_resolution": pricing.get("default_resolution"),
+                "ratios": ratios,
+                "max_images": pricing.get("max_images"),
+                "max_videos": pricing.get("max_videos"),
+                "max_audios": pricing.get("max_audios"),
+                "max_prompt_chars": item.get("max_prompt_chars"),
+                "credits_per_second": item.get("credits_per_unit"),
+                "unit": item.get("unit"),
+                "available": bool(item.get("available", True)),
+            })
+        return entries
+
+    def api_models(self, query):
+        provider = (query.get("provider", [""])[0] or "").strip().lower()
+        models, errors = [], {}
+        if provider in ("", "all", "nonlinear"):
+            try:
+                models.extend(self.nl_catalog())
+            except Exception as e:
+                errors["nonlinear"] = str(e)
+        if provider in ("", "all", "koko"):
+            models.extend(koko_catalog())
+        payload = {"ok": True, "count": len(models), "models": models,
+                   "server_keys": {"nonlinear": bool(SERVER_CONFIG["nonlinear_api_key"]),
+                                   "koko": False},
+                   "org_id": SERVER_CONFIG["nonlinear_org_id"]}
+        if errors:
+            payload["errors"] = errors
+        return send_json(self, payload)
+
+    def nl_params(self, data):
+        """Build NonLinear params from flat request fields plus an optional params object."""
+        params = dict(data["params"]) if isinstance(data.get("params"), dict) else {}
+        for src, dest in (("duration", "duration_s"), ("duration_s", "duration_s"),
+                          ("ratio", "aspect_ratio"), ("aspect_ratio", "aspect_ratio"),
+                          ("resolution", "resolution")):
+            if data.get(src) not in (None, ""):
+                params[dest] = data[src]
+        if "duration_s" in params:
+            try:
+                params["duration_s"] = int(params["duration_s"])
+            except (TypeError, ValueError):
+                raise ValueError("duration must be an integer number of seconds.")
+        if isinstance(data.get("with_audio"), bool):
+            params["with_audio"] = data["with_audio"]
+        if isinstance(data.get("seed"), int):
+            params["seed"] = data["seed"]
+        assets = [a.strip() for a in (data.get("reference_asset_ids") or []) if isinstance(a, str) and a.strip()]
+        if assets:
+            params["reference_asset_ids"] = assets[:30]
+        return params
+
+    def api_quote(self, data):
+        provider = str(data.get("provider") or "nonlinear").strip().lower()
+        model_id = str(data.get("model") or data.get("model_id") or "").strip()
+        if not model_id:
+            raise ValueError("model is required.")
+        if provider == "koko":
+            if model_id not in MODEL_SPECS:
+                raise ValueError("Unsupported KOKO model: %s. Call GET /api/v1/models?provider=koko."
+                                 % model_id)
+            return send_json(self, {"ok": True, "provider": "koko", "model_id": model_id,
+                                    "credits": KOKO_CREDITS.get(model_id), "unit": "video",
+                                    "note": "KOKO bills per video and refunds failed tasks."})
+        params = self.nl_params(data)
+        org = self.nl_org(data)
+        body = {"model_id": model_id}
+        if params:
+            body["params"] = params
+        result = self.nl_request("POST", "/quote", self.nl_key(data), body, org_id=org)
+        return send_json(self, {"ok": True, "provider": "nonlinear", "model_id": model_id,
+                                "credits": result.get("credits"),
+                                "balance": result.get("balance"),
+                                "affordable": result.get("affordable"),
+                                "eta_ms": result.get("eta_ms"),
+                                "params": result.get("params") or params,
+                                "raw": result})
+
+    def api_submit(self, data):
+        provider = str(data.get("provider") or "nonlinear").strip().lower()
+        model_id = str(data.get("model") or data.get("model_id") or "").strip()
+        prompt = str(data.get("prompt") or "").strip()
+        if not model_id:
+            raise ValueError("model is required.")
+        if not prompt:
+            raise ValueError("prompt is required.")
+        if provider == "koko":
+            return self.api_submit_koko(data, model_id, prompt)
+
+        refs = data.get("reference_images") or []
+        if not isinstance(refs, list):
+            raise ValueError("reference_images must be an array of HTTPS or data: URLs.")
+        if len(refs) > 30:
+            raise ValueError("reference_images supports at most 30 items.")
+        params = self.nl_params(data)
+        assets = list(params.get("reference_asset_ids") or [])
+        if refs:
+            for index, ref in enumerate(refs):
+                assets.append(self.upload_reference(ref, index))
+            params["reference_asset_ids"] = assets[:30]
+        body = {"model_id": model_id, "prompt": prompt}
+        org = self.nl_org(data)
+        if org:
+            body["org_id"] = org
+        negative = str(data.get("negative_prompt") or "").strip()
+        if negative:
+            body["negative_prompt"] = negative
+        if params:
+            body["params"] = params
+        client_idem = str(data.get("idempotency_key") or "").strip()
+        idem = client_idem if re.fullmatch(r"[A-Za-z0-9_-]{8,80}", client_idem) else "sps" + secrets.token_hex(14)
+        result = self.nl_request("POST", "/generations", self.nl_key(data), body,
+                                 idempotency_key=idem, org_id=org)
+        return send_json(self, {"ok": True, "provider": "nonlinear",
+                                "task_id": response_task_id(result),
+                                "status": result.get("status") or "queued",
+                                "model": model_id,
+                                "credits": result.get("cost_credits"),
+                                "idempotency_key": idem,
+                                "params": params,
+                                "poll": "/api/v1/generations/" + (response_task_id(result) or "{id}"),
+                                "raw": result})
+
+    def api_submit_koko(self, data, model_id, prompt):
+        if model_id not in MODEL_SPECS:
+            raise ValueError("Unsupported KOKO model: %s. Call GET /api/v1/models?provider=koko."
+                             % model_id)
+        api_key = str(data.get("api_key") or "").strip()
+        if not api_key:
+            raise ValueError("KOKO needs your own api_key in the request body: the server has no shared KOKO key.")
+        try:
+            duration = int(data.get("duration", 15))
+        except (TypeError, ValueError):
+            raise ValueError("duration must be an integer number of seconds.")
+        ratio = str(data.get("ratio") or "9:16")
+        resolution = str(data.get("resolution") or "720p")
+        validate_video_request(model_id, prompt, duration, ratio, resolution)
+        spec = MODEL_SPECS[model_id]
+        images = [self.as_data_url(r, "image", 6) for r in (data.get("reference_images") or [])[:spec["max_images"]]]
+        videos = []
+        if spec["max_videos"]:
+            videos = [self.as_data_url(r, "video", 20) for r in (data.get("reference_videos") or [])[:spec["max_videos"]]]
+        body = {"model": model_id, "prompt": prompt, "duration": duration,
+                "ratio": ratio, "resolution": resolution, "count": 1}
+        if images:
+            body["image_urls"] = images
+        if videos:
+            body["video_urls"] = videos
+        result = self.submit_video(body, api_key, videos)
+        task_id = response_task_id(result)
+        return send_json(self, {"ok": True, "provider": "koko", "task_id": task_id,
+                                "status": result.get("status") or "queued", "model": model_id,
+                                "credits": KOKO_CREDITS.get(model_id),
+                                "poll": "/api/v1/generations/" + (task_id or "{id}") + "?provider=koko",
+                                "raw": result})
+
+    def api_generation(self, task_id, query):
+        if not task_id or not re.fullmatch(r"[A-Za-z0-9._:-]{3,200}", task_id):
+            raise ValueError("Invalid task id.")
+        provider = (query.get("provider", ["nonlinear"])[0] or "nonlinear").strip().lower()
+        if provider == "koko":
+            return self.api_status_koko(task_id)
+        data = self.nl_request("GET", "/generations/" + task_id, self.nl_key({}),
+                               org_id=self.nl_org({}))
+        assets = data.get("assets") if isinstance(data.get("assets"), list) else []
+        video = next((a for a in assets if isinstance(a, dict) and a.get("kind") == "video" and a.get("url")), None)
+        if not video:
+            video = next((a for a in assets if isinstance(a, dict) and a.get("url")), None)
+        params = data.get("params") if isinstance(data.get("params"), dict) else {}
+        return send_json(self, {
+            "ok": True, "provider": "nonlinear", "task_id": task_id,
+            "status": data.get("status"),
+            "progress": data.get("progress"),
+            "model": data.get("model_id"),
+            "duration_s": params.get("duration_s"),
+            "resolution": params.get("resolution"),
+            "video_url": media_url(video.get("url")) if video else "",
+            "created_at": data.get("created_at"),
+            "finished_at": data.get("finished_at"),
+            "error": upstream_error_message(data),
+            "raw": data,
+        })
+
+    def api_status_koko(self, task_id):
+        api_key = (self.headers.get("X-Provider-Key") or "").strip()
+        if not api_key:
+            raise ValueError("KOKO status needs your KOKO key in the 'X-Provider-Key' header.")
+        data = self.koko_request("GET", "/videos/" + task_id, api_key)
+        status = data.get("status") or find_field(data, "status")
+        return send_json(self, {"ok": True, "provider": "koko", "task_id": task_id,
+                                "status": status,
+                                "video_url": find_field(data, "video_url"),
+                                "error": find_field(data, "failure_reason") or find_field(data, "message"),
+                                "raw": data})
+
+    def api_file_get(self, name):
+        if not name or Path(name).name != name:
+            raise ValueError("Invalid filename.")
+        path = DOWNLOADS / name
+        if not path.is_file():
+            return send_json(self, {"error": "File not found"}, 404)
+        ctype = mimetypes.guess_type(str(path))[0] or "application/octet-stream"
+        data = path.read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Content-Disposition", 'attachment; filename="%s"' % name)
+        self.end_headers()
+        self.wfile.write(data)
+
+    def upload_reference(self, ref, index):
+        """Store one HTTPS or data: reference on NonLinear and return its asset id."""
+        ref = str(ref or "").strip()
+        if not ref:
+            raise ValueError("reference_images[%d] is empty." % index)
+        if ref.startswith("data:"):
+            header, _, payload = ref.partition(",")
+            mime = header[5:].split(";", 1)[0].strip().lower() or "application/octet-stream"
+            try:
+                raw = base64.b64decode(payload, validate=True)
+            except Exception:
+                raise ValueError("reference_images[%d] is not valid base64 data." % index)
+            filename = "reference_%d" % (index + 1)
+        else:
+            url = safe_external_url(ref)
+            req = Request(url, headers={"User-Agent": "SeedancePromptStudio/1.0"})
+            try:
+                with open_url(req) as resp:
+                    mime = (resp.headers.get("Content-Type", "") or "").split(";", 1)[0].strip().lower()
+                    raw = resp.read(15 * 1024 * 1024 + 1)
+            except Exception as e:
+                raise RuntimeError("Could not download reference_images[%d]: %s" % (index, e))
+            filename = Path(urlparse(url).path).name or ("reference_%d" % (index + 1))
+        if not raw:
+            raise ValueError("reference_images[%d] is empty." % index)
+        if len(raw) > 15 * 1024 * 1024:
+            raise ValueError("reference_images[%d] is larger than 15 MB." % index)
+        if not (mime.startswith("image/") or mime.startswith("video/") or mime.startswith("audio/")):
+            raise ValueError("reference_images[%d] is not an image/video/audio file (Content-Type: %s)."
+                             % (index, mime or "unknown"))
+        filename = re.sub(r"[^A-Za-z0-9._-]+", "_", filename)[:80] or ("reference_%d" % (index + 1))
+        return self.nl_upload_bytes(raw, mime, filename, {}).get("id", "")
+
+    def as_data_url(self, ref, kind, max_mb):
+        """KOKO takes data URLs; accept a data URL as-is or fetch an HTTPS one."""
+        ref = str(ref or "").strip()
+        if ref.startswith("data:"):
+            return ref
+        url = safe_external_url(ref)
+        req = Request(url, headers={"User-Agent": "SeedancePromptStudio/1.0"})
+        try:
+            with open_url(req) as resp:
+                mime = (resp.headers.get("Content-Type", "") or "").split(";", 1)[0].strip().lower()
+                raw = resp.read(max_mb * 1024 * 1024 + 1)
+        except Exception as e:
+            raise RuntimeError("Could not download %s reference %s: %s" % (kind, url, e))
+        if len(raw) > max_mb * 1024 * 1024:
+            raise ValueError("%s reference is larger than %d MB." % (kind.capitalize(), max_mb))
+        if not mime.startswith(kind + "/"):
+            raise ValueError("Reference %s is not a %s file (Content-Type: %s)." % (url, kind, mime or "unknown"))
+        return "data:%s;base64,%s" % (mime, base64.b64encode(raw).decode("ascii"))
+
+
+def _tool_list_models():
+    return {
+        "name": "list_video_models",
+        "description": ("List the video generation models this server can call. Returns each model's provider, id, "
+                        "task, supported durations, aspect ratios, resolutions, reference limits, prompt limit and "
+                        "credit price. Call this first so you pick a model that supports the requested duration."),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "provider": {"type": "string", "enum": ["all", "nonlinear", "koko"],
+                             "description": "Filter by provider. Defaults to all."},
+            },
+        },
+    }
+
+
+def _tool_quote():
+    return {
+        "name": "quote_video",
+        "description": ("Price a video generation before spending credits. Returns the credits that will be frozen, "
+                        "the account balance, whether the balance is enough and the estimated runtime. Free to call. "
+                        "Always quote before submitting unless the user said money is no object."),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "provider": {"type": "string", "enum": ["nonlinear", "koko"], "description": "Defaults to nonlinear."},
+                "model": {"type": "string", "description": "Model id from list_video_models, e.g. seedance-2.5-ref."},
+                "duration": {"type": "integer", "description": "Video length in seconds."},
+                "ratio": {"type": "string", "description": "Aspect ratio such as 9:16 or 16:9."},
+                "resolution": {"type": "string", "description": "Resolution such as 720p or 1080p."},
+                "with_audio": {"type": "boolean", "description": "Ask the model to generate an audio track."},
+                "reference_asset_ids": {"type": "array", "items": {"type": "string"},
+                                        "description": "Already-uploaded NonLinear asset ids to use as references."},
+            },
+            "required": ["model"],
+        },
+    }
+
+
+def _tool_submit():
+    return {
+        "name": "submit_video",
+        "description": ("Submit a video generation task and return its task id. This spends credits: NonLinear freezes "
+                        "them on submit and refunds failed tasks; KOKO bills per video and refunds failures. "
+                        "Pass idempotency_key to make retries safe. Then poll get_video_task until the status is "
+                        "succeeded or failed."),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "provider": {"type": "string", "enum": ["nonlinear", "koko"], "description": "Defaults to nonlinear."},
+                "model": {"type": "string", "description": "Model id from list_video_models."},
+                "prompt": {"type": "string", "description": "Full generation prompt, including shot timing and on-screen text rules."},
+                "duration": {"type": "integer", "description": "Video length in seconds."},
+                "ratio": {"type": "string", "description": "Aspect ratio such as 9:16 or 16:9."},
+                "resolution": {"type": "string", "description": "Resolution such as 720p or 1080p."},
+                "with_audio": {"type": "boolean", "description": "Ask the model to generate an audio track."},
+                "negative_prompt": {"type": "string", "description": "What to avoid."},
+                "reference_images": {"type": "array", "items": {"type": "string"},
+                                     "description": "HTTPS URLs or data: URLs of reference images. They are uploaded for you."},
+                "reference_asset_ids": {"type": "array", "items": {"type": "string"},
+                                        "description": "Already-uploaded NonLinear asset ids."},
+                "api_key": {"type": "string", "description": "Required for provider=koko: your own KOKO key."},
+                "idempotency_key": {"type": "string", "description": "8-80 chars; reuse it so a retry cannot double-charge."},
+            },
+            "required": ["model", "prompt"],
+        },
+    }
+
+
+def _tool_status():
+    return {
+        "name": "get_video_task",
+        "description": ("Check a generation task. Returns status, progress, the finished video URL when ready, and the "
+                        "upstream failure reason when it failed. Poll every 15-30 seconds; typical runtimes are 2-6 minutes."),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "task_id": {"type": "string", "description": "Task id returned by submit_video."},
+                "provider": {"type": "string", "enum": ["nonlinear", "koko"], "description": "Defaults to nonlinear."},
+            },
+            "required": ["task_id"],
+        },
+    }
+
+
+def _tool_download():
+    return {
+        "name": "download_video",
+        "description": ("Save a finished video onto the server and return a relative URL you can fetch with the same "
+                        "API token. Use it when the upstream video URL is short-lived."),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "url": {"type": "string", "description": "HTTPS URL of the finished video."},
+                "filename": {"type": "string", "description": "Desired file name, e.g. rokid_hook_en.mp4."},
+            },
+            "required": ["url"],
+        },
+    }
+
+
+def build_tool_definitions(base):
+    """OpenAI/Claude-style function definitions for /api/v1."""
+    tools = []
+    for factory in (_tool_list_models, _tool_quote, _tool_submit, _tool_status, _tool_download):
+        tool = factory()
+        tool["endpoint_base"] = base
+        tools.append(tool)
+    return tools
+
+
+def build_openapi(base):
+    """OpenAPI 3.0 description of /api/v1 so any model or agent can learn the API from one fetch."""
+    def schema(name, description, props, required=None):
+        body = {"type": "object", "properties": props}
+        if required:
+            body["required"] = required
+        return {name: {"description": description, "content": {"application/json": {"schema": body}}}}
+
+    ref = {"type": "string", "description": "HTTPS URL or data: URL; uploaded to NonLinear for you."}
+    submit_props = {
+        "provider": {"type": "string", "enum": ["nonlinear", "koko"], "default": "nonlinear"},
+        "model": {"type": "string", "example": "seedance-2.5-ref"},
+        "prompt": {"type": "string"},
+        "duration": {"type": "integer", "example": 30},
+        "ratio": {"type": "string", "example": "9:16"},
+        "resolution": {"type": "string", "example": "720p"},
+        "with_audio": {"type": "boolean"},
+        "negative_prompt": {"type": "string"},
+        "reference_images": {"type": "array", "items": ref},
+        "reference_videos": {"type": "array", "items": ref},
+        "reference_asset_ids": {"type": "array", "items": {"type": "string"}},
+        "api_key": {"type": "string", "description": "Required for provider=koko."},
+        "idempotency_key": {"type": "string"},
+    }
+    return {
+        "openapi": "3.0.3",
+        "info": {
+            "title": "Seedance Prompt Studio - machine API",
+            "version": "1.0.0",
+            "description": ("Generate videos through KOKO or NonLinear. Authenticate with "
+                            "'Authorization: Bearer <api_token>' (token is in api_token.txt next to app.py, "
+                            "or SPS_API_TOKEN). Typical flow: GET /api/v1/models -> POST /api/v1/quote -> "
+                            "POST /api/v1/generations -> poll GET /api/v1/generations/{task_id} -> "
+                            "POST /api/v1/files to save the result."),
+        },
+        "servers": [{"url": base}],
+        "components": {"securitySchemes": {"bearerAuth": {"type": "http", "scheme": "bearer"}}},
+        "security": [{"bearerAuth": []}],
+        "paths": {
+            "/api/v1/health": {"get": {"summary": "Liveness probe (no token required)",
+                                       "responses": {"200": {"description": "ok"}}}},
+            "/api/v1/models": {"get": {
+                "summary": "List video models with limits and prices",
+                "parameters": [{"name": "provider", "in": "query", "schema": {"type": "string",
+                                                                               "enum": ["all", "nonlinear", "koko"]}}],
+                "responses": {"200": {"description": "Model catalog"}}}},
+            "/api/v1/quote": {"post": {
+                "summary": "Price a generation (free)",
+                "requestBody": schema("QuoteRequest", "Model and parameters to price", {
+                    "provider": {"type": "string", "enum": ["nonlinear", "koko"], "default": "nonlinear"},
+                    "model": {"type": "string"},
+                    "duration": {"type": "integer"},
+                    "ratio": {"type": "string"},
+                    "resolution": {"type": "string"},
+                    "with_audio": {"type": "boolean"},
+                    "reference_asset_ids": {"type": "array", "items": {"type": "string"}},
+                }, ["model"])["QuoteRequest"],
+                "responses": {"200": {"description": "credits, balance, affordable, eta_ms"}}}},
+            "/api/v1/generations": {"post": {
+                "summary": "Submit a video generation task",
+                "requestBody": schema("SubmitRequest", "Task to create", submit_props, ["model", "prompt"])["SubmitRequest"],
+                "responses": {"200": {"description": "task_id, status, credits"}}}},
+            "/api/v1/generations/{task_id}": {"get": {
+                "summary": "Poll a task",
+                "parameters": [{"name": "task_id", "in": "path", "required": True, "schema": {"type": "string"}},
+                               {"name": "provider", "in": "query", "schema": {"type": "string",
+                                                                              "enum": ["nonlinear", "koko"]}}],
+                "responses": {"200": {"description": "status, progress, video_url, error"}}}},
+            "/api/v1/files": {"post": {
+                "summary": "Download an upstream video onto this server",
+                "requestBody": schema("DownloadRequest", "Video to save", {
+                    "url": {"type": "string"}, "filename": {"type": "string"}}, ["url"])["DownloadRequest"],
+                "responses": {"200": {"description": "filename and relative url"}}}},
+            "/api/v1/files/{name}": {"get": {
+                "summary": "Fetch a saved video",
+                "parameters": [{"name": "name", "in": "path", "required": True, "schema": {"type": "string"}}],
+                "responses": {"200": {"description": "Video bytes"}}}},
+        },
+    }
+
 
 def port_in_use(host, port):
     probe_host = "127.0.0.1" if host == "0.0.0.0" else host
@@ -711,7 +1378,13 @@ def main():
     if ACCESS_CODE_CREATED:
         print("  (new password saved to access_code.txt next to app.py)")
     print("  Change it via SPS_PASSWORD env var or by editing access_code.txt, then restart.")
-    print("  API keys are received per request and are not written to disk.\n")
+    print("  API keys are received per request and are not written to disk.")
+    print("  Machine API (Bearer token, no cookie): http://127.0.0.1:%d/api/v1" % PORT)
+    print("  API token: %s" % API_TOKEN)
+    if API_TOKEN_CREATED:
+        print("  (new token saved to api_token.txt next to app.py)")
+    print("  Machine docs: http://127.0.0.1:%d/api/v1/openapi.json" % PORT)
+    print("  Change the token via SPS_API_TOKEN env var or by editing api_token.txt, then restart.\n")
     if HOST == "0.0.0.0" and not lan:
         print("  No LAN address detected - only this machine can connect.\n")
     elif len(lan) > 1:
@@ -722,7 +1395,8 @@ def main():
         print("    set SPS_PORT=9000   (Windows)   export SPS_PORT=9000   (macOS/Linux)\n")
         return
     server = ThreadingHTTPServer((HOST, PORT), Handler)
-    threading.Timer(1.0, lambda: webbrowser.open("http://127.0.0.1:%d" % PORT)).start()
+    if not os.environ.get("SPS_NO_BROWSER"):
+        threading.Timer(1.0, lambda: webbrowser.open("http://127.0.0.1:%d" % PORT)).start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:
