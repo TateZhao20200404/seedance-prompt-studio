@@ -118,7 +118,7 @@ MCP server（Claude Desktop / Cursor / VS Code 直接挂载）
       "mcpServers": {
         "seedance-studio": {
           "command": "py",
-          "args": ["-3", "D:\\5-媒体\\shipin\\koko_upgrade\\seedance_prompt_studio\\mcp_server.py"],
+          "args": ["-3", "C:\\path\\to\\seedance_prompt_studio\\mcp_server.py"],
           "env": { "SPS_API_BASE": "http://127.0.0.1:8765" }
         }
       }
